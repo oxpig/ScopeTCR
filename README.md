@@ -13,9 +13,9 @@ SCoPE<sup>TCR</sup> assigns new peptide–MHC (pMHC) structures to backbone-conf
 1. **Backbone clustering** (training, `train_github.py`): 9-mer peptides are clustered by the angular distance between their φ/ψ dihedral angles. Medoid conformations and UMAP embeddings are saved as *artifacts*.
 
 2. **Inference** (`scopetcr`): A new peptide PDB is:
-   - Assigned to its nearest cluster.
-   - Scored against all training peptides in nearby clusters.
-   - Ranked by four BLOSUM62 scoring schemes, each combined with angular distance via **Pareto-front** ranking.
+   - Assigned to a cluster based on most simialr medioid.
+   - Scored against all training peptides in that cluster and nearby clusters by BLOSUM62 combined with angular distance
+   - Ranked by BLOSUM62 scoring schemes combined with angular distance via **Pareto-front** ranking.
 
 3. **Outputs**: Per-candidate CSVs, plausibility scatter plots, and UMAP overlays.
 
