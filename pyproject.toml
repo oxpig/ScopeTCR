@@ -1,0 +1,67 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "scopetcr"
+version = "0.1.0"
+description = "Conformational clustering and cross-reactivity screening for HLA-A*02:01 9-mer peptides"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Your Name", email = "you@example.com" }
+]
+keywords = ["TCR", "pMHC", "cross-reactivity", "immunology", "structural-bioinformatics"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+]
+dependencies = [
+    "numpy>=2.0",
+    "pandas>=2.0",
+    "biopython>=1.83",
+    "scikit-learn>=1.5",
+    "matplotlib>=3.9",
+    "seaborn>=0.13",
+    "joblib>=1.4",
+    "umap-learn>=0.5.9",
+    "tqdm>=4.66",
+    "numba>=0.60",        # required by umap-learn
+    "llvmlite>=0.43",     # required by numba
+    "cloudpickle>=3.0",   # required for UMAP pickle cross-env loading
+    "pynndescent>=0.5",   # required by umap-learn
+    "scipy>=1.13",        # required by umap-learn + biopython SASA
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7",
+    "pytest-cov",
+    "black",
+    "ruff",
+]
+
+[project.urls]
+Homepage = "https://github.com/YOUR_USERNAME/scopetcr"
+"Bug Tracker" = "https://github.com/YOUR_USERNAME/scopetcr/issues"
+
+[project.scripts]
+scopetcr = "scopetcr.inference:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["scopetcr*"]
+
+[tool.black]
+line-length = 100
+
+[tool.ruff]
+line-length = 100
+select = ["E", "F", "W"]
+ignore = ["E501"]

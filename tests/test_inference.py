@@ -1,0 +1,207 @@
+"""
+Lightweight unit tests — no PDB files or artifacts required.
+These verify the pure-computation helpers in scopetcr.utils.
+
+Tested environment:
+  Python 3.10, numpy 2.2, pandas 2.3, biopython 1.86,
+  umap-learn 0.5.9, numba 0.63, scipy 1.15
+"""
+
+import sys
+
+import numpy as np
+import pytest
+
+# ── Fail fast with a clear message if environment is wrong ──────────────────
+def test_python_version():
+    assert sys.version_info >= (3, 10), "Python 3.10+ required"
+
+def test_numpy_version():
+    major, minor = tuple(int(x) for x in np.__version__.split(".")[:2])
+    assert (major, minor) >= (2, 0), f"numpy>=2.0 required, got {np.__version__}"
+# ────────────────────────────────────────────────────────────────────────────
+
+from scopetcr.utils import (
+    BLOSUM62,
+    blosum_score,
+    blosum_score_position_specific,
+    build_36d_features,
+    angular_distance_between_two,
+    classify_region,
+    pareto_layers,
+    tolerance_binned_ranks,
+    sasa_to_blosum_weights,
+    hse_to_blosum_weights,
+    TCR_FACING_WEIGHTS,
+)
+
+
+# ------------------------------------------------------------------ #
+# BLOSUM62
+# ------------------------------------------------------------------ #
+
+def test_blosum62_self_score():
+    seq = "SLSKILDTV"
+    score, pct, mm = blosum_score(seq, seq)
+    assert mm == 0
+    assert pct == 1.0
+    assert score > 0  # self-score is always positive
+
+
+def test_blosum62_symmetric():
+    a, b = "SLSKILDTV", "RLSKVVNIV"
+    s1, _, _ = blosum_score(a, b)
+    s2, _, _ = blosum_score(b, a)
+    assert s1 == s2
+
+
+def test_position_specific_zeros():
+    """Zero weights → score should be 0."""
+    weights = np.zeros(9, dtype=np.float32)
+    score, _, _ = blosum_score_position_specific("SLSKILDTV", "RLSKVVNIV", weights)
+    assert score == 0.0
+
+
+def test_position_specific_tcr_weights():
+    seq = "SLSKILDTV"
+    score_uniform, _, _ = blosum_score(seq, seq)
+    score_tcr, _, _     = blosum_score_position_specific(seq, seq, TCR_FACING_WEIGHTS)
+    # Self-score with some zero weights must be ≤ uniform self-score
+    assert score_tcr <= score_uniform
+
+
+# ------------------------------------------------------------------ #
+# Feature building
+# ------------------------------------------------------------------ #
+
+def test_build_36d_shape():
+    phi  = np.full(9, -60.0, dtype=np.float32)
+    psi  = np.full(9, 140.0, dtype=np.float32)
+    # numpy 2.x: use np.zeros instead of mu + 1 arithmetic on a zero array
+    s_mu = np.zeros(9, dtype=np.float32)
+    c_mu = np.ones(9,  dtype=np.float32)
+    feat = build_36d_features(phi, psi, s_mu, c_mu, s_mu, c_mu)
+    assert feat.shape == (36,)
+    assert np.isfinite(feat).all()
+
+
+def test_build_36d_nan_imputation():
+    """NaN angles should be imputed — no NaNs in output."""
+    phi  = np.full(9, np.nan, dtype=np.float32)
+    psi  = np.full(9, np.nan, dtype=np.float32)
+    s_mu = np.zeros(9, dtype=np.float32)
+    c_mu = np.ones(9,  dtype=np.float32)
+    feat = build_36d_features(phi, psi, s_mu, c_mu, s_mu, c_mu)
+    assert np.isfinite(feat).all()
+
+
+# ------------------------------------------------------------------ #
+# Angular distances
+# ------------------------------------------------------------------ #
+
+def test_angular_distance_self_zero():
+    phi = np.array([-60.0] * 9, dtype=np.float32)
+    psi = np.array([140.0] * 9, dtype=np.float32)
+    d = angular_distance_between_two(phi, psi, phi, psi)
+    assert abs(d) < 1e-5
+
+
+def test_angular_distance_symmetric():
+    rng = np.random.default_rng(0)
+    phi_a = rng.uniform(-180, 180, 9).astype(np.float32)
+    psi_a = rng.uniform(-180, 180, 9).astype(np.float32)
+    phi_b = rng.uniform(-180, 180, 9).astype(np.float32)
+    psi_b = rng.uniform(-180, 180, 9).astype(np.float32)
+    d1 = angular_distance_between_two(phi_a, psi_a, phi_b, psi_b)
+    d2 = angular_distance_between_two(phi_b, psi_b, phi_a, psi_a)
+    assert abs(d1 - d2) < 1e-5
+
+
+def test_angular_distance_nans():
+    """Partial NaN coverage should not propagate NaN to result."""
+    phi_a = np.array([np.nan, -60, -60, -60, -60, -60, -60, -60, np.nan], dtype=np.float32)
+    psi_a = np.full(9, 140.0, dtype=np.float32)
+    phi_b = np.full(9, -60.0, dtype=np.float32)
+    psi_b = np.full(9, 140.0, dtype=np.float32)
+    d = angular_distance_between_two(phi_a, psi_a, phi_b, psi_b)
+    assert np.isfinite(d)
+
+
+# ------------------------------------------------------------------ #
+# Region classification
+# ------------------------------------------------------------------ #
+
+@pytest.mark.parametrize("bl,ang,expected", [
+    (25, 0.20, "Likely_TP"),
+    (25, 0.27, "Borderline_TP_by_Angular"),
+    (25, 0.50, "FP_by_BLOSUM"),
+    (17, 0.20, "Plausible_FN"),
+    (10, 0.20, "Unlikely_FN"),
+    (10, 0.60, "Likely_TN"),
+])
+def test_classify_region(bl, ang, expected):
+    assert classify_region(bl, ang) == expected
+
+
+# ------------------------------------------------------------------ #
+# Pareto layers
+# ------------------------------------------------------------------ #
+
+def test_pareto_front_obvious():
+    """Point (blosum=30, ang=0.1) should dominate (blosum=10, ang=0.5)."""
+    bl  = np.array([30, 10], dtype=float)
+    ang = np.array([0.1, 0.5], dtype=float)
+    layers = pareto_layers(bl, ang)
+    assert layers[0] < layers[1]  # first point is on a better front
+
+
+def test_pareto_layers_no_negative():
+    rng = np.random.default_rng(42)
+    bl  = rng.uniform(0, 40, 100)
+    ang = rng.uniform(0, 1, 100)
+    layers = pareto_layers(bl, ang)
+    assert (layers >= 0).all()
+
+
+# ------------------------------------------------------------------ #
+# Tolerance binned ranks
+# ------------------------------------------------------------------ #
+
+def test_tolerance_ranks_all_same():
+    vals = np.array([0.1, 0.1, 0.1], dtype=float)
+    ranks, _, sizes = tolerance_binned_ranks(vals, tol=0.03)
+    assert (ranks == 1).all()
+    assert (sizes == 3).all()
+
+
+def test_tolerance_ranks_distinct():
+    vals = np.array([0.0, 1.0, 2.0], dtype=float)
+    ranks, _, _ = tolerance_binned_ranks(vals, tol=0.03)
+    assert list(ranks) == [1, 2, 3]
+
+
+# ------------------------------------------------------------------ #
+# SASA / HSE weight derivation
+# ------------------------------------------------------------------ #
+
+def test_sasa_weights_anchors_zero():
+    sasa_rel = np.full(9, 0.5, dtype=np.float32)  # fully exposed
+    w = sasa_to_blosum_weights(sasa_rel, force_zero_anchors=True)
+    assert w[1] == 0.0  # P2
+    assert w[8] == 0.0  # P9
+
+
+def test_sasa_weights_buried_baseline():
+    sasa_rel = np.full(9, 0.0, dtype=np.float32)  # fully buried
+    w = sasa_to_blosum_weights(sasa_rel, w_baseline=1.0, force_zero_anchors=False)
+    assert (w == 1.0).all()
+
+
+def test_hse_weights_anchors_zero():
+    hse_up = np.full(9, 5.0, dtype=np.float32)  # all low → all exposed
+    w = hse_to_blosum_weights(hse_up, exposed_threshold=13, force_zero_anchors=True)
+    assert w[1] == 0.0
+    assert w[8] == 0.0
+    # All non-anchor positions should be upweighted
+    for i in [0, 2, 3, 4, 5, 6, 7]:
+        assert w[i] == 2.0

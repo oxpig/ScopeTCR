@@ -1,0 +1,360 @@
+"""
+scopetcr/visualize.py
+---------------------
+All plotting functions.  Pure output — no CSV writing, no clustering logic.
+"""
+
+from pathlib import Path
+
+import matplotlib.patheffects as pe
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.lines import Line2D
+
+from scopetcr.utils import (
+    REGION_ANGULAR_BORDERLINE,
+    REGION_ANGULAR_THRESH,
+    REGION_BLOSUM_FLOOR,
+    REGION_BLOSUM_THRESH,
+    best_angular_known,
+    get_cluster_color,
+    truncate_text,
+)
+
+
+# ============================================================
+# UMAP overview (standard)
+# ============================================================
+
+def plot_umap_overview(
+    out_df: pd.DataFrame,
+    train_umap: np.ndarray,
+    umap_rows: np.ndarray,
+    medoids_xy=None,
+    out_path: Path = None,
+):
+    fig, ax = plt.subplots(figsize=(10, 8))
+    fig.patch.set_facecolor("white")
+
+    ax.scatter(train_umap[:, 0], train_umap[:, 1],
+               s=8, alpha=0.12, linewidths=0, color="#7f7f7f", zorder=1)
+
+    finite = np.isfinite(umap_rows).all(axis=1)
+    xy = umap_rows[finite]
+    df = out_df.loc[finite].copy()
+
+    if not df.empty:
+        uniq = sorted(df["assigned_cluster"].unique())
+        c2col = {c: get_cluster_color(c) for c in uniq}
+        handles, labels = [], []
+
+        for c in uniq:
+            mask = (df["assigned_cluster"] == c).values
+            ax.scatter(xy[mask, 0], xy[mask, 1],
+                       s=60, alpha=0.95, edgecolors="white", linewidths=0.6,
+                       c=c2col[c], zorder=3)
+            for (x, y), sid in zip(xy[mask], df.loc[mask, "structure_id"]):
+                ax.text(x, y, str(sid), fontsize=8, ha="left", va="bottom",
+                        alpha=0.9, zorder=4)
+
+            entries = [f"{sid} ({seq})" for sid, seq in
+                       zip(df.loc[mask, "structure_id"], df.loc[mask, "sequence"])]
+            if len(entries) > 3:
+                leg = f"Cluster {int(c)+1} ({entries[0]}, +{len(entries)-1} more)"
+            else:
+                leg = f"Cluster {int(c)+1} (" + ", ".join(entries) + ")"
+            handles.append(Line2D([0], [0], marker="o", linestyle="",
+                                  markersize=8, markerfacecolor=c2col[c],
+                                  markeredgecolor="white"))
+            labels.append(truncate_text(leg, 80))
+
+        if medoids_xy is not None:
+            for c in uniq:
+                try:
+                    x, y = medoids_xy[int(c)]
+                    ax.scatter([x], [y], s=90, marker="*",
+                               facecolors="white", edgecolors="black",
+                               linewidths=1.2, zorder=5)
+                except Exception:
+                    pass
+            handles.append(Line2D([0], [0], marker="*", linestyle="",
+                                  markersize=10, markeredgecolor="black",
+                                  markerfacecolor="white"))
+            labels.append("Cluster medoid")
+
+        ax.legend(handles, labels, loc="best", frameon=True, framealpha=0.96, fontsize=7)
+
+    ax.set_xlabel("UMAP 1"); ax.set_ylabel("UMAP 2")
+    ax.set_title("UMAP: New peptides over training landscape")
+    ax.grid(True, alpha=0.25, linestyle="--", linewidth=0.5)
+    plt.tight_layout()
+    if out_path:
+        plt.savefig(out_path, dpi=300, bbox_inches="tight")
+    plt.close()
+
+
+# ============================================================
+# Publication-quality UMAP
+# ============================================================
+
+def plot_umap_publication(
+    out_df: pd.DataFrame,
+    train_umap: np.ndarray,
+    umap_rows: np.ndarray,
+    medoids_xy=None,
+    out_path: Path = None,
+):
+    plt.rcParams.update({
+        "figure.facecolor": "white",
+        "axes.linewidth": 2.2,
+        "font.size": 18,
+        "font.weight": "bold",
+        "axes.labelweight": "bold",
+        "axes.titleweight": "bold",
+        "legend.fontsize": 10,
+    })
+
+    fig, ax = plt.subplots(figsize=(12, 9))
+    ax.scatter(train_umap[:, 0], train_umap[:, 1],
+               s=12, alpha=0.12, color="gray", zorder=1)
+
+    finite = np.isfinite(umap_rows).all(axis=1)
+    xy = umap_rows[finite]
+    df = out_df.loc[finite].copy()
+
+    handles, labels = [], []
+    for c in sorted(df["assigned_cluster"].unique()):
+        sub = df[df["assigned_cluster"] == c]
+        color = get_cluster_color(c)
+
+        ax.scatter(sub["umap_x"], sub["umap_y"],
+                   s=300, color=color, edgecolors="black", linewidths=2, zorder=4)
+
+        entries = [
+            f"{row.sequence} | C{int(row.assigned_cluster)+1} | "
+            f"ang:{row.angular_distance_to_medoid:.2f} | cos:{row.cosine_to_medoid_36d:.2f}"
+            for _, row in sub.iterrows()
+        ]
+        lines = []
+        for i in range(0, len(entries), 2):
+            lines.append(", ".join(entries[i: i + 2]))
+        label_text = f"Cluster {c+1}:\n  " + "\n  ".join(lines)
+
+        handles.append(Line2D([0], [0], marker="o", linestyle="",
+                               markersize=12, markerfacecolor=color,
+                               markeredgecolor="white", markeredgewidth=2))
+        labels.append(label_text)
+
+    if medoids_xy is not None:
+        for c in sorted(df["assigned_cluster"].unique()):
+            try:
+                x, y = medoids_xy[int(c)]
+                ax.scatter(x, y, s=400, marker="D",
+                           facecolors=get_cluster_color(c), edgecolors="black",
+                           linewidths=2, alpha=0.9, zorder=5)
+            except Exception:
+                pass
+        handles.append(Line2D([0], [0], marker="D", linestyle="",
+                               markersize=12, markerfacecolor="gray",
+                               markeredgecolor="black", markeredgewidth=2))
+        labels.append("Cluster medoid")
+
+    ax.set_xlabel("UMAP 1", fontsize=26)
+    ax.set_ylabel("UMAP 2", fontsize=26)
+    ax.set_title("Inferred peptides on training conformational landscape",
+                 fontsize=20, pad=20)
+    ax.tick_params(labelsize=20, width=2.2, length=7)
+    for spine in ax.spines.values():
+        spine.set_linewidth(2.2)
+
+    legend = ax.legend(handles, labels, loc="upper right",
+                       frameon=True, framealpha=0.96, fontsize=14,
+                       edgecolor="black", fancybox=True,
+                       handlelength=1.2, handletextpad=0.6,
+                       labelspacing=0.6, borderpad=0.8)
+    for t in legend.get_texts():
+        t.set_fontweight("bold")
+
+    ax.grid(False)
+    plt.tight_layout()
+    if out_path:
+        plt.savefig(out_path, dpi=600)
+    plt.close()
+    plt.rcParams.update(plt.rcParamsDefault)
+    if out_path:
+        print(f"[Plot] Saved publication UMAP → {out_path}")
+
+
+# ============================================================
+# Zoomed cluster UMAP (Pareto-gated)
+# ============================================================
+
+def plot_umap_zoom_pareto(
+    train_umap, train_labels, train_ids, train_seqs,
+    new_xy, new_seq,
+    best_idx, top_train_idxs,
+    top_blosum_scores, top_ang_dist, top_pareto_front,
+    out_path=None,
+):
+    fig, ax = plt.subplots(figsize=(6, 6))
+    mask = train_labels == best_idx
+    ax.scatter(train_umap[mask, 0], train_umap[mask, 1],
+               s=18, alpha=0.15, color="gray", zorder=1)
+
+    handles, labels = [], []
+    for i, idx in enumerate(top_train_idxs, start=1):
+        x, y = train_umap[idx]
+        ax.scatter(x, y, s=200, color="#d62728", edgecolors="black",
+                   linewidths=1, zorder=3)
+        ax.text(x, y, str(i), fontsize=13, fontweight="bold",
+                ha="center", va="center", zorder=4)
+
+        seq = train_seqs[idx]
+        handles.append(Line2D([0], [0], marker="o", linestyle="", markersize=8,
+                               markerfacecolor="#d62728", markeredgecolor="black"))
+        labels.append(
+            f"{i}: {seq} | C{int(train_labels[idx])+1} "
+            f"| PF{int(top_pareto_front[i-1])+1} "
+            f"| B:{int(top_blosum_scores[i-1])} "
+            f"| ang:{top_ang_dist[i-1]:.2f}"
+        )
+
+    color = get_cluster_color(best_idx)
+    if new_xy is not None:
+        ax.scatter(new_xy[0, 0], new_xy[0, 1], s=320, marker="*",
+                   color=color, edgecolors="black", linewidths=2, zorder=5)
+        handles.insert(0, Line2D([0], [0], marker="*", linestyle="",
+                                  markersize=14, markerfacecolor=color,
+                                  markeredgecolor="black"))
+        labels.insert(0, f"Target: {new_seq} | assigned C{best_idx+1}")
+
+    ax.legend(handles, labels, loc="best", frameon=True, framealpha=0.95,
+              fontsize=8, edgecolor="black")
+    ax.set_xlabel("UMAP 1", fontweight="bold")
+    ax.set_ylabel("UMAP 2", fontweight="bold")
+    ax.set_title(f"Pareto-gated mimicry — Cluster {best_idx+1}",
+                 fontsize=16, fontweight="bold")
+    ax.grid(False)
+    for spine in ax.spines.values():
+        spine.set_linewidth(2)
+    plt.tight_layout()
+    if out_path:
+        plt.savefig(out_path, dpi=300, bbox_inches="tight")
+    plt.close()
+
+
+# ============================================================
+# Plausibility scatter (region classification)
+# ============================================================
+
+def plot_plausibility(
+    df: pd.DataFrame,
+    query_seq: str,
+    sid: str,
+    blosum_col: str = "blosum_score",
+    known_xr: list = None,
+    out_path: Path = None,
+):
+    if known_xr is None:
+        known_xr = []
+
+    ang = df["angular_dist_to_query"].values
+    bl  = df[blosum_col].values
+
+    q1  = (bl >= REGION_BLOSUM_THRESH) & (ang <= REGION_ANGULAR_THRESH)
+    qB  = (bl >= REGION_BLOSUM_THRESH) & (ang > REGION_ANGULAR_THRESH) & (ang <= REGION_ANGULAR_BORDERLINE)
+    q2  = (bl >= REGION_BLOSUM_THRESH) & (ang > REGION_ANGULAR_BORDERLINE)
+    fnp = (bl < REGION_BLOSUM_THRESH)  & (bl >= REGION_BLOSUM_FLOOR)   & (ang <= REGION_ANGULAR_THRESH)
+    fnu = (bl < REGION_BLOSUM_FLOOR)   & (ang <= REGION_ANGULAR_THRESH)
+    q4  = (bl < REGION_BLOSUM_THRESH)  & (ang > REGION_ANGULAR_THRESH)
+
+    plt.rcParams.update({
+        "figure.facecolor": "white", "axes.facecolor": "white",
+        "axes.linewidth": 2.0, "font.size": 18,
+        "axes.labelweight": "bold", "axes.titleweight": "bold",
+    })
+
+    fig, ax = plt.subplots(figsize=(13, 10))
+
+    ax.scatter(ang[q4],  bl[q4],  s=28,  alpha=0.20, color="#bfbfbf", edgecolors="none", zorder=1,
+               label=f"Likely TN (n={q4.sum()})")
+    ax.scatter(ang[qB],  bl[qB],  s=55,  alpha=0.70, color="#9467bd", edgecolors="white", linewidths=0.4, zorder=2,
+               label=f"Borderline TP (n={qB.sum()})")
+    ax.scatter(ang[q2],  bl[q2],  s=45,  alpha=0.55, color="#ff7f0e", edgecolors="none", zorder=3,
+               label=f"FP by BLOSUM (n={q2.sum()})")
+    ax.scatter(ang[fnu], bl[fnu], s=55,  alpha=0.60, color="#e07070", edgecolors="white", linewidths=0.4, zorder=4,
+               label=f"Unlikely FN (n={fnu.sum()})")
+    ax.scatter(ang[fnp], bl[fnp], s=65,  alpha=0.75, color="#1f77b4", edgecolors="white", linewidths=0.5, zorder=5,
+               label=f"Plausible FN (n={fnp.sum()})")
+    ax.scatter(ang[q1],  bl[q1],  s=65,  alpha=0.85, color="#2ca02c", edgecolors="black", linewidths=0.5, zorder=6,
+               label=f"Likely TP (n={q1.sum()})")
+
+    # Shaded zones
+    ax.fill_between([0, REGION_ANGULAR_THRESH], REGION_BLOSUM_THRESH, 50, color="#2ca02c", alpha=0.05, zorder=0)
+    ax.fill_between([REGION_ANGULAR_THRESH, REGION_ANGULAR_BORDERLINE], REGION_BLOSUM_THRESH, 50,
+                    color="#9467bd", alpha=0.04, zorder=0)
+    ax.fill_between([REGION_ANGULAR_BORDERLINE, 0.8], REGION_BLOSUM_THRESH, 50, color="#ff7f0e", alpha=0.04, zorder=0)
+    ax.fill_between([0, REGION_ANGULAR_THRESH], REGION_BLOSUM_FLOOR, REGION_BLOSUM_THRESH,
+                    color="#1f77b4", alpha=0.06, zorder=0)
+    ax.fill_between([0, REGION_ANGULAR_THRESH], -20, REGION_BLOSUM_FLOOR, color="#e07070", alpha=0.06, zorder=0)
+
+    ax.axhline(REGION_BLOSUM_THRESH, color="black", ls="--", lw=1.5, alpha=0.4)
+    ax.axvline(REGION_ANGULAR_THRESH, color="black", ls="--", lw=1.5, alpha=0.4)
+    ax.axvline(REGION_ANGULAR_BORDERLINE, color="#9467bd", ls=":", lw=2.0, alpha=0.75,
+               label=f"Angular borderline ({REGION_ANGULAR_BORDERLINE})")
+    ax.axhline(REGION_BLOSUM_FLOOR, color="#e07070", ls=":", lw=2, alpha=0.6,
+               label=f"BLOSUM floor ({REGION_BLOSUM_FLOOR})")
+
+    # Known XR overlay
+    if known_xr:
+        all_k = df[df["train_sequence"].isin(known_xr)]
+        if not all_k.empty:
+            ax.scatter(all_k["angular_dist_to_query"], all_k[blosum_col],
+                       s=120, marker="D", facecolors="none", edgecolors="#d62728",
+                       linewidths=1.2, alpha=0.25, zorder=10)
+
+        best_k = best_angular_known(df, known_xr)
+        if not best_k.empty:
+            ax.scatter(best_k["angular_dist_to_query"], best_k[blosum_col],
+                       s=220, marker="D", facecolors="none", edgecolors="#d62728",
+                       linewidths=2.5, zorder=15, label="Known XR (best angular)")
+            for _, r in best_k.iterrows():
+                ax.annotate(r["train_sequence"],
+                            xy=(r["angular_dist_to_query"], r[blosum_col]),
+                            xytext=(8, 8), textcoords="offset points",
+                            fontsize=8, fontweight="bold", color="black",
+                            arrowprops=dict(arrowstyle="-", color="black", lw=0.8),
+                            path_effects=[pe.withStroke(linewidth=2.5, foreground="white")],
+                            zorder=20)
+
+    # Target peptide
+    tr = df[df["train_sequence"] == query_seq]
+    if not tr.empty:
+        bt = tr.loc[tr["angular_dist_to_query"].idxmin()]
+        ax.scatter(bt["angular_dist_to_query"], bt[blosum_col],
+                   s=300, marker="*", color="gold", edgecolors="black",
+                   linewidths=1.5, zorder=25, label=f"Target: {query_seq}")
+
+    blosum_label = (
+        "BLOSUM62 (HSE-weighted)"   if "hse"  in blosum_col.lower() else
+        "BLOSUM62 (SASA-weighted)"  if "sasa" in blosum_col.lower() else
+        "BLOSUM62 (TCR-weighted)"   if "tcr"  in blosum_col.lower() else
+        "BLOSUM62 Score"
+    )
+
+    ax.set_xlim(0, 0.8); ax.set_ylim(-20, 50)
+    ax.set_xticks(np.arange(0, 0.81, 0.1))
+    ax.set_yticks(np.arange(-20, 51, 10))
+    ax.set_xlabel("Angular Distance to Query", fontsize=16)
+    ax.set_ylabel(blosum_label, fontsize=16)
+    ax.legend(fontsize=15, loc="lower right", framealpha=0.95)
+    ax.grid(False)
+    for sp in ax.spines.values():
+        sp.set_linewidth(2)
+
+    plt.tight_layout()
+    if out_path:
+        plt.savefig(out_path, dpi=400)
+    plt.close()
+    plt.rcParams.update(plt.rcParamsDefault)
