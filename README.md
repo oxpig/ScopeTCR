@@ -14,7 +14,7 @@ SCoPE<sup>TCR</sup> assigns new peptide–MHC (pMHC) structures to backbone-conf
 
 2. **Inference** (`scopetcr`): A new peptide PDB is:
    - Assigned to a cluster based on most simialr medioid.
-   - Scored against all training peptides in that cluster and nearby clusters by BLOSUM62 combined with angular distance
+   - Scored against all peptides in that cluster and nearby clusters by BLOSUM62 combined with angular distance
    - Ranked by BLOSUM62 scoring schemes combined with angular distance via **Pareto-front** ranking.
 
 3. **Outputs**: Per-candidate CSVs, plausibility scatter plots, and UMAP overlays.
@@ -42,12 +42,12 @@ Each candidate is classified into one of six regions based on BLOSUM score and a
 
 | Region | Interpretation |
 |--------|---------------|
-| **Likely_TP** | High BLOSUM + close backbone → probable cross-reactive hit |
-| **Borderline_TP_by_Angular** | High BLOSUM, slightly outside angular threshold |
-| **FP_by_BLOSUM** | High BLOSUM but backbone too different |
-| **Plausible_FN** | Moderate BLOSUM + close backbone → weaker candidate |
-| **Unlikely_FN** | Low BLOSUM + close backbone |
-| **Likely_TN** | Poor sequence AND structural match |
+| **Likely True Positive (TP)** | High BLOSUM + close backbone → probable cross-reactive hit |
+| **Borderline TP by Angular Distance** | High BLOSUM, slightly outside angular threshold |
+| **False Positive (FP) by BLOSUM** | High BLOSUM but backbone too different |
+| **Plausible False Negative (FN)** | Moderate BLOSUM + close backbone → weaker candidate |
+| **Unlikely FN** | Low BLOSUM + close backbone |
+| **Likely True Negative (TN)N** | Poor sequence AND structural match |
 
 ---
 
@@ -60,7 +60,7 @@ pip install scopetcr
 Or from source:
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/scopetcr.git
+git clone git@github.com:KingIfashe/ScopeTCR.git
 cd scopetcr
 pip install -e .
 ```
@@ -73,22 +73,22 @@ pip install -e .
 
 ```bash
 # Auto-downloads artifacts on first run (~/.scopetcr/artifacts)
-scopetcr --new_dir path/to/new_pdbs/ --output_dir results/
+scopetcr --input_dir path/to/new_pdbs/ --output_dir results/
 
 # Supply your own artifacts
 scopetcr \
-  --new_dir    path/to/new_pdbs/ \
+  --input_dir    path/to/new_pdbs/ \
   --artifacts  path/to/artifacts/ \
   --output_dir results/
 
 # Choose a specific BLOSUM scoring scheme (default: all)
-scopetcr --new_dir pdbs/ --output_dir results/ --blosum standard
-scopetcr --new_dir pdbs/ --output_dir results/ --blosum tcr
-scopetcr --new_dir pdbs/ --output_dir results/ --blosum sasa
-scopetcr --new_dir pdbs/ --output_dir results/ --blosum hse
+scopetcr --input_dir pdbs/ --output_dir results/ --blosum standard
+scopetcr --input_dir pdbs/ --output_dir results/ --blosum tcr
+scopetcr --input_dir pdbs/ --output_dir results/ --blosum sasa
+scopetcr --input_dir pdbs/ --output_dir results/ --blosum hse
 
 # Force re-download of artifacts
-scopetcr --new_dir pdbs/ --output_dir results/ --download_artifacts
+scopetcr --input_dir pdbs/ --output_dir results/ --download_artifacts
 ```
 
 ### Python API
@@ -97,7 +97,7 @@ scopetcr --new_dir pdbs/ --output_dir results/ --download_artifacts
 from scopetcr import run
 
 run(
-    new_dir="path/to/new_pdbs/",
+    input_dir="path/to/new_pdbs/",
     artifacts_dir=None,          # None → auto-download to ~/.scopetcr/artifacts
     output_dir="results/",
     blosum_scheme="tcr",         # "standard" | "tcr" | "sasa" | "hse" | "all"
@@ -108,7 +108,7 @@ run(
 
 ## Input
 
-- One or more **PDB files** in `--new_dir`, each containing a 9-mer peptide in an MHC-I complex.  
+- One or more **PDB files** in `--input_dir`, each containing a 9-mer peptide in an MHC-I complex.  
 - The peptide chain is identified automatically (shortest chain with 8–15 standard amino acids).  
 - For SASA and HSE scoring, the **full pMHC complex** (all chains) should be present.
 
@@ -157,7 +157,7 @@ They are downloaded automatically on first use (`~/.scopetcr/artifacts`).
 To use your own artifacts (e.g. trained with `train_github.py`):
 
 ```bash
-scopetcr --new_dir pdbs/ --artifacts my_artifacts/ --output_dir results/
+scopetcr --input_dir pdbs/ --artifacts my_artifacts/ --output_dir results/
 ```
 
 ---
