@@ -1,0 +1,15 @@
+LICENSE
+README.md
+pyproject.toml
+scopetcr/__init__.py
+scopetcr/artifacts.py
+scopetcr/inference.py
+scopetcr/utils.py
+scopetcr/visualize.py
+scopetcr.egg-info/PKG-INFO
+scopetcr.egg-info/SOURCES.txt
+scopetcr.egg-info/dependency_links.txt
+scopetcr.egg-info/entry_points.txt
+scopetcr.egg-info/requires.txt
+scopetcr.egg-info/top_level.txt
+tests/test_inference.py

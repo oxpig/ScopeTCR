@@ -1,0 +1,2 @@
+[console_scripts]
+scopetcr = scopetcr.inference:main
