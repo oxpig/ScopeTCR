@@ -4,7 +4,7 @@
 
 SCoPE<sup>TCR</sup> assigns new peptide–MHC (pMHC) structures to backbone-conformation clusters and screens a training database for potential T-cell cross-reactive candidates using a combination of structural geometry and sequence scoring.
 
-![image1](scope.png)
+![image1](scope3.png)
 
 ---
 
