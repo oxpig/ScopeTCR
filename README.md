@@ -1,8 +1,10 @@
-# ScopeTCR
+# SCoPE<sup>TCR</sup>
 
 **Conformational clustering and cross-reactivity screening for HLA-A\*02:01 9-mer peptides.**
 
-ScopeTCR assigns new peptide–MHC (pMHC) structures to backbone-conformation clusters and screens a training database for potential T-cell cross-reactive candidates using a combination of structural geometry and sequence scoring.
+SCoPE<sup>TCR</sup> assigns new peptide–MHC (pMHC) structures to backbone-conformation clusters and screens a training database for potential T-cell cross-reactive candidates using a combination of structural geometry and sequence scoring.
+
+![image1](scope.pdf)
 
 ---
 
