@@ -1,4 +1,4 @@
-# SCoPE<sup>TCR</sup> Structural Clusterer of Peptide Epitopes for B Cell and T Cell Receptor Cross-reactivity Identification.
+# SCoPE<sup>TCR</sup> Structural Clusterer of Peptide Epitopes for T Cell Receptor Cross-reactivity Screening.
 
 **Conformational clustering and cross-reactivity screening for HLA-A\*02:01 9-mer peptides.**
 
