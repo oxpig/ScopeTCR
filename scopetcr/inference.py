@@ -350,6 +350,12 @@ def run(new_dir, artifacts_dir, output_dir, blosum_scheme: str = "all"):
             print(f"  Sequence: {seq}  Assigned cluster: {best_idx+1}  "
                   f"Known XR: {len(known_xr)}")
 
+            # Initialise scored dataframes to None — only set if scheme runs
+            df_bl   = None
+            df_tcr  = None
+            df_sasa = None
+            df_hse  = None
+
             # ==============================================================
             # 1. Angular-distance sorted
             # ==============================================================
@@ -510,30 +516,57 @@ def run(new_dir, artifacts_dir, output_dir, blosum_scheme: str = "all"):
             })
 
             # Zoomed UMAP (Pareto-gated top-10)
+            # Use whichever scheme was actually run, in priority order
             if train_umap is not None and np.isfinite(umap_xy).all():
-                df_bl_sorted = df_bl.sort_values(
-                    ["pareto_front_gated", "blosum_score", "angular_dist_to_query"],
-                    ascending=[True, False, True],
-                ).head(10) if "pareto_front_gated" in df_bl.columns else df_bl.head(10)
+                # Pick the best available scored dataframe
+                if run_standard and "blosum_score" in df_bl.columns:
+                    _zoom_df    = df_bl
+                    _score_col  = "blosum_score"
+                    _pareto_key = "pareto_front_gated"
+                elif run_tcr:
+                    _zoom_df    = df_tcr
+                    _score_col  = "blosum_tcr_weighted"
+                    _pareto_key = "pareto_front_tcr_gated"
+                elif run_sasa:
+                    _zoom_df    = df_sasa
+                    _score_col  = "blosum_sasa_weighted"
+                    _pareto_key = "pareto_front_sasa_gated"
+                elif run_hse:
+                    _zoom_df    = df_hse
+                    _score_col  = "blosum_hse_weighted"
+                    _pareto_key = "pareto_front_hse_gated"
+                else:
+                    _zoom_df = None
 
-                top_idxs = [
-                    int(np.where(train_ids == s)[0][0])
-                    for s in df_bl_sorted["train_structure"]
-                    if s in train_ids
-                ]
-                zoom_dir = out_root / "umap_zoomed" / f"cluster_{best_idx+1}"
-                zoom_dir.mkdir(parents=True, exist_ok=True)
-                plot_umap_zoom_pareto(
-                    train_umap=train_umap, train_labels=train_labels,
-                    train_ids=train_ids, train_seqs=train_seqs,
-                    new_xy=umap_xy.reshape(1, 2), new_seq=seq,
-                    best_idx=best_idx, top_train_idxs=top_idxs,
-                    top_blosum_scores=df_bl_sorted["blosum_score"].to_numpy(),
-                    top_ang_dist=df_bl_sorted["angular_dist_to_query"].to_numpy(),
-                    top_pareto_front=df_bl_sorted.get("pareto_front_gated",
-                                                       pd.Series(np.zeros(len(df_bl_sorted)))).to_numpy(),
-                    out_path=zoom_dir / f"{sid}_umap_pareto.png",
-                )
+                if _zoom_df is not None:
+                    _zoom_sorted = (
+                        _zoom_df.sort_values(
+                            [_pareto_key, _score_col, "angular_dist_to_query"],
+                            ascending=[True, False, True],
+                        ).head(10)
+                        if _pareto_key in _zoom_df.columns
+                        else _zoom_df.head(10)
+                    )
+
+                    top_idxs = [
+                        int(np.where(train_ids == s)[0][0])
+                        for s in _zoom_sorted["train_structure"]
+                        if s in train_ids
+                    ]
+                    zoom_dir = out_root / "umap_zoomed" / f"cluster_{best_idx+1}"
+                    zoom_dir.mkdir(parents=True, exist_ok=True)
+                    plot_umap_zoom_pareto(
+                        train_umap=train_umap, train_labels=train_labels,
+                        train_ids=train_ids, train_seqs=train_seqs,
+                        new_xy=umap_xy.reshape(1, 2), new_seq=seq,
+                        best_idx=best_idx, top_train_idxs=top_idxs,
+                        top_blosum_scores=_zoom_sorted[_score_col].to_numpy(),
+                        top_ang_dist=_zoom_sorted["angular_dist_to_query"].to_numpy(),
+                        top_pareto_front=_zoom_sorted.get(
+                            _pareto_key, pd.Series(np.zeros(len(_zoom_sorted)))
+                        ).to_numpy(),
+                        out_path=zoom_dir / f"{sid}_umap_pareto.png",
+                    )
 
         except Exception as e:
             print(f"  ! Error processing {pdb_file.name}: {e}")
