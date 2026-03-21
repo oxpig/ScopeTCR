@@ -207,6 +207,18 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     run_hse      = blosum_scheme in ("hse",      "all")
 
     print(f"[ScopeTCR] BLOSUM scheme: {blosum_scheme}")
+
+    # Override module-level thresholds so classify_region() picks them up
+    import scopetcr.utils as _utils
+    _utils.REGION_BLOSUM_THRESH      = blosum_thresh
+    _utils.REGION_BLOSUM_FLOOR       = blosum_floor
+    _utils.REGION_ANGULAR_THRESH     = angular_thresh
+    _utils.REGION_ANGULAR_BORDERLINE = angular_borderline
+
+    print(f"[ScopeTCR] Thresholds — "
+          f"BLOSUM: TP≥{blosum_thresh} / floor≥{blosum_floor} | "
+          f"Angular: TP≤{angular_thresh} / borderline≤{angular_borderline}")
+
     artifacts = Path(artifacts_dir)
     out_root  = Path(output_dir)
     plots_dir = out_root / "umap_plots"
@@ -638,7 +650,9 @@ def main():
         force_download=args.download_artifacts,
     )
     run(input_dir=args.input_dir, artifacts_dir=artifacts_dir,
-        output_dir=args.output_dir, blosum_scheme=args.blosum)
+    output_dir=args.output_dir, blosum_scheme=args.blosum,
+    blosum_thresh=args.blosum_thresh, blosum_floor=args.blosum_floor,
+    angular_thresh=args.angular_thresh, angular_borderline=args.angular_borderline)
 
 
 if __name__ == "__main__":
