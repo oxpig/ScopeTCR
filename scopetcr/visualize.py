@@ -12,11 +12,10 @@ import numpy as np
 import pandas as pd
 from matplotlib.lines import Line2D
 
+# Import module so threshold constants are read dynamically at call time
+# (not copied at import time — allows run-time overrides to take effect)
+import scopetcr.utils as _utils
 from scopetcr.utils import (
-    REGION_ANGULAR_BORDERLINE,
-    REGION_ANGULAR_THRESH,
-    REGION_BLOSUM_FLOOR,
-    REGION_BLOSUM_THRESH,
     best_angular_known,
     get_cluster_color,
     truncate_text,
@@ -259,15 +258,21 @@ def plot_plausibility(
     if known_xr is None:
         known_xr = []
 
+    # Read thresholds dynamically so run-time overrides take effect
+    BT  = _utils.REGION_BLOSUM_THRESH
+    BF  = _utils.REGION_BLOSUM_FLOOR
+    AT  = _utils.REGION_ANGULAR_THRESH
+    AB  = _utils.REGION_ANGULAR_BORDERLINE
+
     ang = df["angular_dist_to_query"].values
     bl  = df[blosum_col].values
 
-    q1  = (bl >= REGION_BLOSUM_THRESH) & (ang <= REGION_ANGULAR_THRESH)
-    qB  = (bl >= REGION_BLOSUM_THRESH) & (ang > REGION_ANGULAR_THRESH) & (ang <= REGION_ANGULAR_BORDERLINE)
-    q2  = (bl >= REGION_BLOSUM_THRESH) & (ang > REGION_ANGULAR_BORDERLINE)
-    fnp = (bl < REGION_BLOSUM_THRESH)  & (bl >= REGION_BLOSUM_FLOOR)   & (ang <= REGION_ANGULAR_THRESH)
-    fnu = (bl < REGION_BLOSUM_FLOOR)   & (ang <= REGION_ANGULAR_THRESH)
-    q4  = (bl < REGION_BLOSUM_THRESH)  & (ang > REGION_ANGULAR_THRESH)
+    q1  = (bl >= BT) & (ang <= AT)
+    qB  = (bl >= BT) & (ang >  AT) & (ang <= AB)
+    q2  = (bl >= BT) & (ang >  AB)
+    fnp = (bl <  BT) & (bl >= BF)  & (ang <= AT)
+    fnu = (bl <  BF) & (ang <= AT)
+    q4  = (bl <  BT) & (ang >  AT)
 
     plt.rcParams.update({
         "figure.facecolor": "white", "axes.facecolor": "white",
@@ -291,20 +296,19 @@ def plot_plausibility(
                label=f"Likely TP (n={q1.sum()})")
 
     # Shaded zones
-    ax.fill_between([0, REGION_ANGULAR_THRESH], REGION_BLOSUM_THRESH, 50, color="#2ca02c", alpha=0.05, zorder=0)
-    ax.fill_between([REGION_ANGULAR_THRESH, REGION_ANGULAR_BORDERLINE], REGION_BLOSUM_THRESH, 50,
-                    color="#9467bd", alpha=0.04, zorder=0)
-    ax.fill_between([REGION_ANGULAR_BORDERLINE, 0.8], REGION_BLOSUM_THRESH, 50, color="#ff7f0e", alpha=0.04, zorder=0)
-    ax.fill_between([0, REGION_ANGULAR_THRESH], REGION_BLOSUM_FLOOR, REGION_BLOSUM_THRESH,
-                    color="#1f77b4", alpha=0.06, zorder=0)
-    ax.fill_between([0, REGION_ANGULAR_THRESH], -20, REGION_BLOSUM_FLOOR, color="#e07070", alpha=0.06, zorder=0)
+    ax.fill_between([0, AT],  BT, 50,   color="#2ca02c", alpha=0.05, zorder=0)
+    ax.fill_between([AT, AB], BT, 50,   color="#9467bd", alpha=0.04, zorder=0)
+    ax.fill_between([AB, 0.8], BT, 50,  color="#ff7f0e", alpha=0.04, zorder=0)
+    ax.fill_between([0, AT],  BF, BT,   color="#1f77b4", alpha=0.06, zorder=0)
+    ax.fill_between([0, AT], -20, BF,   color="#e07070", alpha=0.06, zorder=0)
 
-    ax.axhline(REGION_BLOSUM_THRESH, color="black", ls="--", lw=1.5, alpha=0.4)
-    ax.axvline(REGION_ANGULAR_THRESH, color="black", ls="--", lw=1.5, alpha=0.4)
-    ax.axvline(REGION_ANGULAR_BORDERLINE, color="#9467bd", ls=":", lw=2.0, alpha=0.75,
-               label=f"Angular borderline ({REGION_ANGULAR_BORDERLINE})")
-    ax.axhline(REGION_BLOSUM_FLOOR, color="#e07070", ls=":", lw=2, alpha=0.6,
-               label=f"BLOSUM floor ({REGION_BLOSUM_FLOOR})")
+    # Threshold lines
+    ax.axhline(BT, color="black",    ls="--", lw=1.5, alpha=0.4)
+    ax.axvline(AT, color="black",    ls="--", lw=1.5, alpha=0.4)
+    ax.axvline(AB, color="#9467bd",  ls=":",  lw=2.0, alpha=0.75,
+               label=f"Angular borderline ({AB})")
+    ax.axhline(BF, color="#e07070",  ls=":",  lw=2,   alpha=0.6,
+               label=f"BLOSUM floor ({BF})")
 
     # Known XR overlay
     if known_xr:
