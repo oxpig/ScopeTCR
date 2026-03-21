@@ -181,13 +181,15 @@ def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
 # Main inference function (library API)
 # ============================================================
 
-def run(new_dir, artifacts_dir, output_dir, blosum_scheme: str = "all"):
+def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
+        blosum_thresh: float = 20.0, blosum_floor: float = 15.0,
+        angular_thresh: float = 0.25, angular_borderline: float = 0.30):
     """
     Run full ScopeTCR inference pipeline.
 
     Parameters
     ----------
-    new_dir       : str | Path  Directory containing new 9-mer PDB files.
+    input_dir       : str | Path  Directory containing new 9-mer PDB files.
     artifacts_dir : str | Path  Training artifacts directory.
     output_dir    : str | Path  Root directory for all outputs.
     blosum_scheme : str         One of 'standard', 'tcr', 'sasa', 'hse', 'all'.
@@ -267,7 +269,7 @@ def run(new_dir, artifacts_dir, output_dir, blosum_scheme: str = "all"):
     umap_rows  = []
     dist_stack = []
 
-    for pdb_file in sorted(Path(new_dir).glob("*.pdb")):
+    for pdb_file in sorted(Path(input_dir).glob("*.pdb")):
         sid = pdb_file.stem
         print(f"\n[ScopeTCR] Processing: {sid}")
         try:
@@ -381,7 +383,7 @@ def run(new_dir, artifacts_dir, output_dir, blosum_scheme: str = "all"):
 
                 df_bl = _run_pareto_pipeline(
                     df_bl, seq, sid, out_root, known_xr,
-                    score_col="blosum_score", floor=BLOSUM_FLOOR,
+                    score_col="blosum_score", floor=blosum_floor,
                     output_subdir="candidates_pareto_blosum",
                     pareto_key="pareto_front_gated",
                 )
@@ -399,14 +401,11 @@ def run(new_dir, artifacts_dir, output_dir, blosum_scheme: str = "all"):
 
                 _run_pareto_pipeline(
                     df_tcr, seq, sid, out_root, known_xr,
-                    score_col="blosum_tcr_weighted", floor=BLOSUM_FLOOR,
+                    score_col="blosum_tcr_weighted", floor=blosum_floor,
                     output_subdir="candidates_pareto_tcr_weighted",
                     pareto_key="pareto_front_tcr_gated",
                 )
 
-            # ==============================================================
-            # 4. SASA-weighted BLOSUM
-            # ==============================================================
             if run_sasa:
                 try:
                     sasa_abs = compute_peptide_sasa(structure, residues)
@@ -416,8 +415,6 @@ def run(new_dir, artifacts_dir, output_dir, blosum_scheme: str = "all"):
 
                 sasa_rel = compute_relative_sasa(sasa_abs, seq)
                 sasa_w   = sasa_to_blosum_weights(sasa_rel)
-                print(f"  SASA rel: {np.array2string(sasa_rel, precision=2)}")
-                print(f"  SASA wts: {np.array2string(sasa_w,   precision=2)}")
 
                 sasa_scores = [blosum_score_position_specific(seq, ts_, sasa_w)[0]
                                for ts_ in df_all["train_sequence"]]
@@ -435,14 +432,11 @@ def run(new_dir, artifacts_dir, output_dir, blosum_scheme: str = "all"):
 
                 _run_pareto_pipeline(
                     df_sasa, seq, sid, out_root, known_xr,
-                    score_col="blosum_sasa_weighted", floor=BLOSUM_FLOOR,
+                    score_col="blosum_sasa_weighted", floor=blosum_floor,
                     output_subdir="candidates_pareto_sasa_weighted",
                     pareto_key="pareto_front_sasa_gated",
                 )
 
-            # ==============================================================
-            # 5. HSE-weighted BLOSUM
-            # ==============================================================
             if run_hse:
                 try:
                     hse_up, hse_down = compute_peptide_hse(structure, residues)
@@ -452,8 +446,6 @@ def run(new_dir, artifacts_dir, output_dir, blosum_scheme: str = "all"):
                     hse_down = np.full(9, np.nan, dtype=np.float32)
 
                 hse_w = hse_to_blosum_weights(hse_up)
-                print(f"  HSE up:  {np.array2string(hse_up, precision=0)}")
-                print(f"  HSE wts: {np.array2string(hse_w,  precision=2)}")
 
                 hse_scores = [blosum_score_position_specific(seq, ts_, hse_w)[0]
                               for ts_ in df_all["train_sequence"]]
@@ -470,7 +462,7 @@ def run(new_dir, artifacts_dir, output_dir, blosum_scheme: str = "all"):
 
                 _run_pareto_pipeline(
                     df_hse, seq, sid, out_root, known_xr,
-                    score_col="blosum_hse_weighted", floor=BLOSUM_FLOOR,
+                    score_col="blosum_hse_weighted", floor=blosum_floor,
                     output_subdir="candidates_pareto_hse_weighted",
                     pareto_key="pareto_front_hse_gated",
                 )
@@ -573,7 +565,7 @@ def run(new_dir, artifacts_dir, output_dir, blosum_scheme: str = "all"):
             import traceback; traceback.print_exc()
 
     if not records:
-        raise RuntimeError("No peptides processed — check --new_dir")
+        raise RuntimeError("No peptides processed — check --input_dir")
 
     # ------------------------------------------------------------------
     # Write main output CSVs
@@ -629,6 +621,14 @@ def main():
         metavar="SCHEME",
         help=BLOSUM_SCHEME_HELP,
     )
+    ap.add_argument("--blosum_thresh",      type=float, default=20.0, metavar="FLOAT",
+                    help="Min BLOSUM score for Likely_TP region (default: 20.0)")
+    ap.add_argument("--blosum_floor",       type=float, default=15.0, metavar="FLOAT",
+                    help="Min BLOSUM score to enter Pareto gate (default: 15.0)")
+    ap.add_argument("--angular_thresh",     type=float, default=0.25, metavar="FLOAT",
+                    help="Angular distance cutoff for Likely_TP region (default: 0.25)")
+    ap.add_argument("--angular_borderline", type=float, default=0.30, metavar="FLOAT",
+                    help="Angular distance upper bound for Borderline_TP (default: 0.30)")
     ap.add_argument("--download_artifacts", action="store_true",
                     help="Force re-download of artifacts even if they exist")
     args = ap.parse_args()
@@ -637,7 +637,7 @@ def main():
         artifacts_dir=args.artifacts,
         force_download=args.download_artifacts,
     )
-    run(new_dir=args.input_dir, artifacts_dir=artifacts_dir,
+    run(input_dir=args.input_dir, artifacts_dir=artifacts_dir,
         output_dir=args.output_dir, blosum_scheme=args.blosum)
 
 

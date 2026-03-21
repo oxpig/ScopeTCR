@@ -10,7 +10,7 @@ Library usage::
 
     from scopetcr.inference import run
     run(
-        new_dir="path/to/new_pdbs/",
+        input_dir="path/to/new_pdbs/",
         artifacts_dir="path/to/artifacts/",   # or None to auto-download
         output_dir="path/to/results/",
         blosum_scheme="tcr",   # 'standard' | 'tcr' | 'sasa' | 'hse' | 'all'
@@ -18,7 +18,7 @@ Library usage::
 
 CLI usage (after ``pip install scopetcr``)::
 
-    scopetcr --new_dir my_pdbs/ --output_dir results/
+    scopetcr --input_dir my_pdbs/ --output_dir results/
 
 """
 

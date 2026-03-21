@@ -111,22 +111,22 @@ pip install -e .
 
 ```bash
 # Auto-downloads artifacts on first run (~/.scopetcr/artifacts)
-scopetcr --new_dir path/to/new_pdbs/ --output_dir results/
+scopetcr --input_dir path/to/new_pdbs/ --output_dir results/
 
 # Supply your own artifacts
 scopetcr \
-  --new_dir    path/to/new_pdbs/ \
+  --input_dir    path/to/new_pdbs/ \
   --artifacts  path/to/artifacts/ \
   --output_dir results/
 
 # Choose a specific BLOSUM scoring scheme (default: all)
-scopetcr --new_dir pdbs/ --output_dir results/ --blosum standard
-scopetcr --new_dir pdbs/ --output_dir results/ --blosum tcr
-scopetcr --new_dir pdbs/ --output_dir results/ --blosum sasa
-scopetcr --new_dir pdbs/ --output_dir results/ --blosum hse
+scopetcr --input_dir pdbs/ --output_dir results/ --blosum standard
+scopetcr --input_dir pdbs/ --output_dir results/ --blosum tcr
+scopetcr --input_dir pdbs/ --output_dir results/ --blosum sasa
+scopetcr --input_dir pdbs/ --output_dir results/ --blosum hse
 
 # Force re-download of artifacts
-scopetcr --new_dir pdbs/ --output_dir results/ --download_artifacts
+scopetcr --input_dir pdbs/ --output_dir results/ --download_artifacts
 ```
 
 ### Python API
@@ -135,7 +135,7 @@ scopetcr --new_dir pdbs/ --output_dir results/ --download_artifacts
 from scopetcr import run
 
 run(
-    new_dir="path/to/new_pdbs/",
+    input_dir="path/to/new_pdbs/",
     artifacts_dir=None,          # None → auto-download to ~/.scopetcr/artifacts
     output_dir="results/",
     blosum_scheme="tcr",         # "standard" | "tcr" | "sasa" | "hse" | "all"
@@ -146,7 +146,7 @@ run(
 
 ## Input
 
-- One or more **PDB files** in `--new_dir`, each containing a 9-mer peptide in an MHC-I complex.  
+- One or more **PDB files** in `--input_dir`, each containing a 9-mer peptide in an MHC-I complex.  
 - The peptide chain is identified automatically (shortest chain with 8–15 standard amino acids).  
 - For SASA and HSE scoring, the **full pMHC complex** (all chains) should be present.
 
@@ -195,7 +195,7 @@ They are downloaded automatically on first use (`~/.scopetcr/artifacts`).
 To use your own artifacts (e.g. trained with `train_github.py`):
 
 ```bash
-scopetcr --new_dir pdbs/ --artifacts my_artifacts/ --output_dir results/
+scopetcr --input_dir pdbs/ --artifacts my_artifacts/ --output_dir results/
 ```
 
 ---
