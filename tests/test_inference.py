@@ -205,3 +205,38 @@ def test_hse_weights_anchors_zero():
     # All non-anchor positions should be upweighted
     for i in [0, 2, 3, 4, 5, 6, 7]:
         assert w[i] == 2.0
+
+
+def test_custom_thresholds_applied():
+    """classify_region respects thresholds overridden via _utils at runtime."""
+    import scopetcr.utils as _utils
+
+    # Save originals
+    orig_bt = _utils.REGION_BLOSUM_THRESH
+    orig_bf = _utils.REGION_BLOSUM_FLOOR
+    orig_at = _utils.REGION_ANGULAR_THRESH
+    orig_ab = _utils.REGION_ANGULAR_BORDERLINE
+
+    try:
+        # Override to strict thresholds
+        _utils.REGION_BLOSUM_THRESH      = 30.0
+        _utils.REGION_BLOSUM_FLOOR       = 20.0
+        _utils.REGION_ANGULAR_THRESH     = 0.15
+        _utils.REGION_ANGULAR_BORDERLINE = 0.20
+
+        # BLOSUM=22 ang=0.10 → with defaults would be Likely_TP (22≥20, 0.10≤0.25)
+        # with strict thresholds: 22 < 30 so NOT Likely_TP
+        assert classify_region(22, 0.10) != "Likely_TP"
+
+        # BLOSUM=35 ang=0.10 → with strict thresholds: 35≥30, 0.10≤0.15 → Likely_TP
+        assert classify_region(35, 0.10) == "Likely_TP"
+
+        # BLOSUM=35 ang=0.17 → 35≥30, 0.15 < 0.17 ≤ 0.20 → Borderline
+        assert classify_region(35, 0.17) == "Borderline_TP_by_Angular"
+
+    finally:
+        # Always restore defaults even if test fails
+        _utils.REGION_BLOSUM_THRESH      = orig_bt
+        _utils.REGION_BLOSUM_FLOOR       = orig_bf
+        _utils.REGION_ANGULAR_THRESH     = orig_at
+        _utils.REGION_ANGULAR_BORDERLINE = orig_ab
