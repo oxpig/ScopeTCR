@@ -180,7 +180,7 @@ def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
 # Main inference function (library API)
 # ============================================================
 
-def run(new_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
+def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
         blosum_thresh: float = 20.0, blosum_floor: float = 15.0,
         angular_thresh: float = 0.25, angular_borderline: float = 0.30):
     """
@@ -188,7 +188,7 @@ def run(new_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
 
     Parameters
     ----------
-    new_dir       : str | Path  Directory containing new 9-mer PDB files.
+    input_dir       : str | Path  Directory containing new 9-mer PDB files.
     artifacts_dir : str | Path  Training artifacts directory.
     output_dir    : str | Path  Root directory for all outputs.
     blosum_scheme : str         One of 'standard', 'tcr', 'sasa', 'hse', 'all'.
@@ -583,7 +583,7 @@ def main():
         artifacts_dir=args.artifacts,
         force_download=args.download_artifacts,
     )
-    run(new_dir=args.input_dir, artifacts_dir=artifacts_dir,
+    run(input_dir=args.input_dir, artifacts_dir=artifacts_dir,
         output_dir=args.output_dir, blosum_scheme=args.blosum)
 
 
