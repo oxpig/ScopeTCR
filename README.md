@@ -63,6 +63,11 @@ Or from source:
 
 ```bash
 git clone git@github.com:KingIfashe/ScopeTCR.git
+or 
+git clone https://github.com/KingIfashe/ScopeTCR.git
+
+then: 
+
 cd ScopeTCR
 pip install -e .
 ```

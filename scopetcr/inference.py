@@ -45,7 +45,6 @@ from scopetcr.visualize import (
     plot_plausibility,
     plot_umap_overview,
     plot_umap_publication,
-    plot_umap_zoom_pareto,
 )
 
 ANG_TOL        = 1e-3   # angular tolerance for Pareto tie-breaking
@@ -181,7 +180,7 @@ def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
 # Main inference function (library API)
 # ============================================================
 
-def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
+def run(new_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
         blosum_thresh: float = 20.0, blosum_floor: float = 15.0,
         angular_thresh: float = 0.25, angular_borderline: float = 0.30):
     """
@@ -189,7 +188,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
 
     Parameters
     ----------
-    input_dir       : str | Path  Directory containing new 9-mer PDB files.
+    new_dir       : str | Path  Directory containing new 9-mer PDB files.
     artifacts_dir : str | Path  Training artifacts directory.
     output_dir    : str | Path  Root directory for all outputs.
     blosum_scheme : str         One of 'standard', 'tcr', 'sasa', 'hse', 'all'.
@@ -207,18 +206,6 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     run_hse      = blosum_scheme in ("hse",      "all")
 
     print(f"[ScopeTCR] BLOSUM scheme: {blosum_scheme}")
-
-    # Override module-level thresholds so classify_region() picks them up
-    import scopetcr.utils as _utils
-    _utils.REGION_BLOSUM_THRESH      = blosum_thresh
-    _utils.REGION_BLOSUM_FLOOR       = blosum_floor
-    _utils.REGION_ANGULAR_THRESH     = angular_thresh
-    _utils.REGION_ANGULAR_BORDERLINE = angular_borderline
-
-    print(f"[ScopeTCR] Thresholds — "
-          f"BLOSUM: TP≥{blosum_thresh} / floor≥{blosum_floor} | "
-          f"Angular: TP≤{angular_thresh} / borderline≤{angular_borderline}")
-
     artifacts = Path(artifacts_dir)
     out_root  = Path(output_dir)
     plots_dir = out_root / "umap_plots"
@@ -519,59 +506,6 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                 "umap_y":                   float(umap_xy[1]),
             })
 
-            # Zoomed UMAP (Pareto-gated top-10)
-            # Use whichever scheme was actually run, in priority order
-            if train_umap is not None and np.isfinite(umap_xy).all():
-                # Pick the best available scored dataframe
-                if run_standard and "blosum_score" in df_bl.columns:
-                    _zoom_df    = df_bl
-                    _score_col  = "blosum_score"
-                    _pareto_key = "pareto_front_gated"
-                elif run_tcr:
-                    _zoom_df    = df_tcr
-                    _score_col  = "blosum_tcr_weighted"
-                    _pareto_key = "pareto_front_tcr_gated"
-                elif run_sasa:
-                    _zoom_df    = df_sasa
-                    _score_col  = "blosum_sasa_weighted"
-                    _pareto_key = "pareto_front_sasa_gated"
-                elif run_hse:
-                    _zoom_df    = df_hse
-                    _score_col  = "blosum_hse_weighted"
-                    _pareto_key = "pareto_front_hse_gated"
-                else:
-                    _zoom_df = None
-
-                if _zoom_df is not None:
-                    _zoom_sorted = (
-                        _zoom_df.sort_values(
-                            [_pareto_key, _score_col, "angular_dist_to_query"],
-                            ascending=[True, False, True],
-                        ).head(10)
-                        if _pareto_key in _zoom_df.columns
-                        else _zoom_df.head(10)
-                    )
-
-                    top_idxs = [
-                        int(np.where(train_ids == s)[0][0])
-                        for s in _zoom_sorted["train_structure"]
-                        if s in train_ids
-                    ]
-                    zoom_dir = out_root / "umap_zoomed" / f"cluster_{best_idx+1}"
-                    zoom_dir.mkdir(parents=True, exist_ok=True)
-                    plot_umap_zoom_pareto(
-                        train_umap=train_umap, train_labels=train_labels,
-                        train_ids=train_ids, train_seqs=train_seqs,
-                        new_xy=umap_xy.reshape(1, 2), new_seq=seq,
-                        best_idx=best_idx, top_train_idxs=top_idxs,
-                        top_blosum_scores=_zoom_sorted[_score_col].to_numpy(),
-                        top_ang_dist=_zoom_sorted["angular_dist_to_query"].to_numpy(),
-                        top_pareto_front=_zoom_sorted.get(
-                            _pareto_key, pd.Series(np.zeros(len(_zoom_sorted)))
-                        ).to_numpy(),
-                        out_path=zoom_dir / f"{sid}_umap_pareto.png",
-                    )
-
         except Exception as e:
             print(f"  ! Error processing {pdb_file.name}: {e}")
             import traceback; traceback.print_exc()
@@ -649,10 +583,8 @@ def main():
         artifacts_dir=args.artifacts,
         force_download=args.download_artifacts,
     )
-    run(input_dir=args.input_dir, artifacts_dir=artifacts_dir,
-    output_dir=args.output_dir, blosum_scheme=args.blosum,
-    blosum_thresh=args.blosum_thresh, blosum_floor=args.blosum_floor,
-    angular_thresh=args.angular_thresh, angular_borderline=args.angular_borderline)
+    run(new_dir=args.input_dir, artifacts_dir=artifacts_dir,
+        output_dir=args.output_dir, blosum_scheme=args.blosum)
 
 
 if __name__ == "__main__":
