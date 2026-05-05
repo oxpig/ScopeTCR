@@ -167,6 +167,15 @@ REGION_LABELS = [
     "Likely_True_Negative",
 ]
 
+REGION_COLOUR_LABELS = {
+    "Likely_True_Positive":      "Likely True Positive (Green)",
+    "Borderline_True_Positive":  "Borderline True Positive (Purple)",
+    "False_Positive_by_BLOSUM":  "False Positive by BLOSUM (Orange)",
+    "Plausible_False_Negative":  "Plausible False Negative (Blue)",
+    "Unlikely_False_Negative":   "Unlikely False Negative (Red)",
+    "Likely_True_Negative":      "Likely True Negative (Grey)",
+}
+
 SCHEME_SUBDIRS = {
     "Standard":            "candidates_pareto_blosum",
     "TCR facing weighted": "candidates_pareto_tcr_weighted",
@@ -426,7 +435,7 @@ if uploaded is not None:
             for idx, region in enumerate(REGION_LABELS):
                 if region in scheme_csvs:
                     region_cols[idx % 3].download_button(
-                        f"⬇ {region.replace('_', ' ')}",
+                        f"⬇ {REGION_COLOUR_LABELS[region]}",
                         data=scheme_csvs[region],
                         file_name=f"{display_sid}_{s}_{region}.csv",
                         mime="text/csv",
