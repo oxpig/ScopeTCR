@@ -283,17 +283,17 @@ def plot_plausibility(
     fig, ax = plt.subplots(figsize=(13, 10))
 
     ax.scatter(ang[q4],  bl[q4],  s=28,  alpha=0.20, color="#bfbfbf", edgecolors="none", zorder=1,
-               label=f"Likely TN (n={q4.sum()})")
+               label=f"Likely True Negative (n={q4.sum()})")
     ax.scatter(ang[qB],  bl[qB],  s=55,  alpha=0.70, color="#9467bd", edgecolors="white", linewidths=0.4, zorder=2,
-               label=f"Borderline TP (n={qB.sum()})")
+               label=f"Borderline True Positive (n={qB.sum()})")
     ax.scatter(ang[q2],  bl[q2],  s=45,  alpha=0.55, color="#ff7f0e", edgecolors="none", zorder=3,
-               label=f"FP by BLOSUM (n={q2.sum()})")
+               label=f"False Positive by BLOSUM (n={q2.sum()})")
     ax.scatter(ang[fnu], bl[fnu], s=55,  alpha=0.60, color="#e07070", edgecolors="white", linewidths=0.4, zorder=4,
-               label=f"Unlikely FN (n={fnu.sum()})")
+               label=f"Unlikely False Negative (n={fnu.sum()})")
     ax.scatter(ang[fnp], bl[fnp], s=65,  alpha=0.75, color="#1f77b4", edgecolors="white", linewidths=0.5, zorder=5,
-               label=f"Plausible FN (n={fnp.sum()})")
+               label=f"Plausible False Negative (n={fnp.sum()})")
     ax.scatter(ang[q1],  bl[q1],  s=65,  alpha=0.85, color="#2ca02c", edgecolors="black", linewidths=0.5, zorder=6,
-               label=f"Likely TP (n={q1.sum()})")
+               label=f"Likely True Positive (n={q1.sum()})")
 
     # Shaded zones
     ax.fill_between([0, AT],  BT, 50,   color="#2ca02c", alpha=0.05, zorder=0)

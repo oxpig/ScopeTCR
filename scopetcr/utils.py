@@ -489,16 +489,16 @@ def tolerance_binned_ranks(values, tol: float = 0.03):
 
 def classify_region(blosum: float, angular: float) -> str:
     if blosum >= REGION_BLOSUM_THRESH and angular <= REGION_ANGULAR_THRESH:
-        return "Likely_TP"
+        return "Likely_True_Positive"
     if blosum >= REGION_BLOSUM_THRESH and REGION_ANGULAR_THRESH < angular <= REGION_ANGULAR_BORDERLINE:
-        return "Borderline_TP_by_Angular"
+        return "Borderline_True_Positive"
     if blosum >= REGION_BLOSUM_THRESH and angular > REGION_ANGULAR_BORDERLINE:
-        return "FP_by_BLOSUM"
+        return "False_Positive_by_BLOSUM"
     if REGION_BLOSUM_FLOOR <= blosum < REGION_BLOSUM_THRESH and angular <= REGION_ANGULAR_THRESH:
-        return "Plausible_FN"
+        return "Plausible_False_Negative"
     if blosum < REGION_BLOSUM_FLOOR and angular <= REGION_ANGULAR_THRESH:
-        return "Unlikely_FN"
-    return "Likely_TN"
+        return "Unlikely_False_Negative"
+    return "Likely_True_Negative"
 
 
 def best_angular_known(df, known_xr: list):

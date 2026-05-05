@@ -43,7 +43,6 @@ from scopetcr.utils import (
 )
 from scopetcr.visualize import (
     plot_plausibility,
-    plot_umap_overview,
     plot_umap_publication,
 )
 
@@ -97,8 +96,8 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
     region_dir = out_root / output_subdir / sid
     region_dir.mkdir(parents=True, exist_ok=True)
 
-    for rname in ["Likely_TP","Borderline_TP_by_Angular","FP_by_BLOSUM",
-                  "Plausible_FN","Unlikely_FN","Likely_TN"]:
+    for rname in ["Likely_True_Positive","Borderline_True_Positive","False_Positive_by_BLOSUM",
+                  "Plausible_False_Negative","Unlikely_False_Negative","Likely_True_Negative"]:
         sub = df[df["region"] == rname][keep].reset_index(drop=True)
         sub.to_csv(region_dir / f"{rname}.csv", index=False)
         print(f"    {rname}: {len(sub)}")
@@ -166,10 +165,10 @@ def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
             if c in sorted_df.columns]
     sorted_df[keep].to_csv(out_dir / f"{sid}_candidates.csv", index=False)
 
-    n_tp = (sorted_df["region"] == "Likely_TP").sum()
-    n_fn = (sorted_df["region"] == "Plausible_FN").sum()
+    n_tp = (sorted_df["region"] == "Likely_True_Positive").sum()
+    n_fn = (sorted_df["region"] == "Plausible_False_Negative").sum()
     print(f"  ✓ {output_subdir}/{sid}_candidates.csv")
-    print(f"    Passed gate: {passes.sum()} | Likely_TP: {n_tp} | Plausible_FN: {n_fn}")
+    print(f"    Passed gate: {passes.sum()} | Likely_True_Positive: {n_tp} | Plausible_False_Negative: {n_fn}")
 
     _save_region_csvs(sorted_df, seq, sid, out_root, known_xr,
                       score_col, f"{output_subdir}/region_split_with_plots")
@@ -529,15 +528,10 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     umap_arr = out_df[["umap_x","umap_y"]].to_numpy(dtype=float)
 
     if train_umap is not None and np.isfinite(umap_arr).any():
-        plot_umap_overview(
-            out_df=out_df, train_umap=train_umap, umap_rows=umap_arr,
-            medoids_xy=medoids_xy,
-            out_path=plots_dir / "umap_overview.png",
-        )
         plot_umap_publication(
             out_df=out_df, train_umap=train_umap, umap_rows=umap_arr,
             medoids_xy=medoids_xy,
-            out_path=plots_dir / "umap_publication.png",
+            out_path=plots_dir / "umap_overview.png",
         )
 
     print("\n[ScopeTCR] Done!")
