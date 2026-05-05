@@ -5,6 +5,11 @@ Streamlit interface for uploading a 9-mer pMHC PDB, running ScopeTCR inference,
 and viewing/downloading results.
 """
 
+import os
+# Must be set before numba/umap are imported — Streamlit is multi-threaded and
+# Numba's default workqueue threading layer is not thread-safe in that context.
+os.environ.setdefault("NUMBA_NUM_THREADS", "1")
+
 import io
 import shutil
 import sys
