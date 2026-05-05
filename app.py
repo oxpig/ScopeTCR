@@ -62,17 +62,17 @@ with st.sidebar:
     st.subheader("BLOSUM Scoring Scheme")
     blosum_scheme = st.selectbox(
         "Scheme",
-        options=["all", "standard", "tcr", "sasa", "hse"],
+        options=["all", "Standard", "TCR facing weighted", "SASA", "HSE"],
         index=0,
         help=(
-            "**standard** — uniform BLOSUM62\n\n"
-            "**tcr** — P4–P7 upweighted, anchor positions zeroed\n\n"
-            "**sasa** — solvent-exposure weighted (needs full pMHC complex)\n\n"
-            "**hse** — half-sphere exposure weighted (needs full pMHC complex)\n\n"
+            "**Standard** — uniform BLOSUM62\n\n"
+            "**TCR facing weighted** — P4–P7 upweighted, anchor positions zeroed\n\n"
+            "**SASA** — solvent-exposure weighted (needs full pMHC complex)\n\n"
+            "**HSE** — half-sphere exposure weighted (needs full pMHC complex)\n\n"
             "**all** — run all four schemes"
         ),
     )
-    if blosum_scheme in ("sasa", "hse", "all"):
+    if blosum_scheme in ("SASA", "HSE", "all"):
         st.info(
             "SASA / HSE schemes work best with the full pMHC complex (all chains). "
             "Peptide-only PDBs will fall back to uniform weights.",
@@ -168,10 +168,10 @@ REGION_LABELS = [
 ]
 
 SCHEME_SUBDIRS = {
-    "standard": "candidates_pareto_blosum",
-    "tcr":      "candidates_pareto_tcr_weighted",
-    "sasa":     "candidates_pareto_sasa_weighted",
-    "hse":      "candidates_pareto_hse_weighted",
+    "Standard": "candidates_pareto_blosum",
+    "TCR facing weighted": "candidates_pareto_tcr_weighted",
+    "SASA":     "candidates_pareto_sasa_weighted",
+    "HSE":      "candidates_pareto_hse_weighted",
 }
 
 
@@ -238,7 +238,7 @@ def _collect_results(out_root: Path, sid: str, scheme: str) -> dict:
 
     # Per-scheme plausibility plots + region CSVs
     schemes_to_collect = (
-        ["standard", "tcr", "sasa", "hse"] if scheme == "all"
+        ["Standard", "TCR facing weighted", "SASA", "HSE"] if scheme == "all"
         else [scheme]
     )
     for s in schemes_to_collect:
@@ -371,7 +371,7 @@ if uploaded is not None:
 
         # ── Plausibility plots ─────────────────────────────────────────────────
         scheme_keys = (
-            ["standard", "tcr", "sasa", "hse"] if blosum_scheme == "all"
+            ["Standard", "TCR facing weighted", "SASA", "HSE"] if blosum_scheme == "all"
             else [blosum_scheme]
         )
         scheme_plot_keys = [s for s in scheme_keys if f"plausibility_{s}" in results["plots"]]
