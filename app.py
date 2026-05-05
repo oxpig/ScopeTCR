@@ -168,10 +168,19 @@ REGION_LABELS = [
 ]
 
 SCHEME_SUBDIRS = {
-    "Standard": "candidates_pareto_blosum",
+    "Standard":            "candidates_pareto_blosum",
     "TCR facing weighted": "candidates_pareto_tcr_weighted",
-    "SASA":     "candidates_pareto_sasa_weighted",
-    "HSE":      "candidates_pareto_hse_weighted",
+    "SASA":                "candidates_pareto_sasa_weighted",
+    "HSE":                 "candidates_pareto_hse_weighted",
+}
+
+# Maps display names (shown in UI) to internal names expected by scopetcr_run()
+SCHEME_INTERNAL = {
+    "All":                 "all",
+    "Standard":            "standard",
+    "TCR facing weighted": "tcr",
+    "SASA":                "sasa",
+    "HSE":                 "hse",
 }
 
 
@@ -330,7 +339,7 @@ if uploaded is not None:
                                 input_dir=str(input_dir),
                                 artifacts_dir=str(artifacts_dir),
                                 output_dir=str(output_dir),
-                                blosum_scheme=blosum_scheme,
+                                blosum_scheme=SCHEME_INTERNAL[blosum_scheme],
                                 blosum_thresh=blosum_thresh,
                                 blosum_floor=blosum_floor,
                                 angular_thresh=angular_thresh,

@@ -226,6 +226,12 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     train_ids     = np.load(artifacts / "train_structure_ids.npy", allow_pickle=True)
     train_seqs    = np.load(artifacts / "train_sequences.npy",      allow_pickle=True)
     train_labels  = np.load(artifacts / "cluster_labels.npy")
+
+    medoid_idx_path = artifacts / "medoid_indices.npy"
+    medoid_seqs = None
+    if medoid_idx_path.exists():
+        medoid_indices = np.load(medoid_idx_path)
+        medoid_seqs = train_seqs[medoid_indices]
     train_phi     = np.load(artifacts / "train_phi.npy")
     train_psi     = np.load(artifacts / "train_psi.npy")
 
@@ -530,7 +536,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     if train_umap is not None and np.isfinite(umap_arr).any():
         plot_umap_publication(
             out_df=out_df, train_umap=train_umap, umap_rows=umap_arr,
-            medoids_xy=medoids_xy,
+            medoids_xy=medoids_xy, medoid_seqs=medoid_seqs,
             out_path=plots_dir / "umap_overview.png",
         )
 

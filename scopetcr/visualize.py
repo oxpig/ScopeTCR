@@ -102,6 +102,7 @@ def plot_umap_publication(
     train_umap: np.ndarray,
     umap_rows: np.ndarray,
     medoids_xy=None,
+    medoid_seqs=None,
     out_path: Path = None,
 ):
     plt.rcParams.update({
@@ -130,6 +131,13 @@ def plot_umap_publication(
         ax.scatter(sub["umap_x"], sub["umap_y"],
                    s=300, color=color, edgecolors="black", linewidths=2, zorder=4)
 
+        medoid_seq_str = ""
+        if medoid_seqs is not None:
+            try:
+                medoid_seq_str = f"  Medoid: {medoid_seqs[int(c)]}\n"
+            except (IndexError, KeyError):
+                pass
+
         entries = [
             f"{row.sequence} | C{int(row.assigned_cluster)+1} | "
             f"ang:{row.angular_distance_to_medoid:.2f} | cos:{row.cosine_to_medoid_36d:.2f}"
@@ -138,7 +146,7 @@ def plot_umap_publication(
         lines = []
         for i in range(0, len(entries), 2):
             lines.append(", ".join(entries[i: i + 2]))
-        label_text = f"Cluster {c+1}:\n  " + "\n  ".join(lines)
+        label_text = f"Cluster {c+1}:\n{medoid_seq_str}  " + "\n  ".join(lines)
 
         handles.append(Line2D([0], [0], marker="o", linestyle="",
                                markersize=12, markerfacecolor=color,
