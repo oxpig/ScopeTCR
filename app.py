@@ -62,17 +62,17 @@ with st.sidebar:
     st.subheader("BLOSUM Scoring Scheme")
     blosum_scheme = st.selectbox(
         "Scheme",
-        options=["all", "Standard", "TCR facing weighted", "SASA", "HSE"],
+        options=["All", "Standard", "TCR facing weighted", "SASA", "HSE"],
         index=0,
         help=(
             "**Standard** — uniform BLOSUM62\n\n"
             "**TCR facing weighted** — P4–P7 upweighted, anchor positions zeroed\n\n"
             "**SASA** — solvent-exposure weighted (needs full pMHC complex)\n\n"
             "**HSE** — half-sphere exposure weighted (needs full pMHC complex)\n\n"
-            "**all** — run all four schemes"
+            "**All** — run all four schemes"
         ),
     )
-    if blosum_scheme in ("SASA", "HSE", "all"):
+    if blosum_scheme in ("SASA", "HSE", "All"):
         st.info(
             "SASA / HSE schemes work best with the full pMHC complex (all chains). "
             "Peptide-only PDBs will fall back to uniform weights.",
@@ -238,7 +238,7 @@ def _collect_results(out_root: Path, sid: str, scheme: str) -> dict:
 
     # Per-scheme plausibility plots + region CSVs
     schemes_to_collect = (
-        ["Standard", "TCR facing weighted", "SASA", "HSE"] if scheme == "all"
+        ["Standard", "TCR facing weighted", "SASA", "HSE"] if scheme == "All"
         else [scheme]
     )
     for s in schemes_to_collect:
@@ -293,7 +293,7 @@ if uploaded is not None:
         st.error(f"**Invalid PDB:** {err}")
         st.stop()
 
-    st.success(f"Valid 9-mer detected — sequence: **{seq}**")
+    st.success(f"Valid 9-mer detected. sequence: **{seq}**")
 
     thresholds_valid = blosum_floor <= blosum_thresh and angular_thresh <= angular_borderline
     run_btn = st.button("Run ScopeTCR", type="primary", use_container_width=True, disabled=not thresholds_valid)
@@ -362,7 +362,7 @@ if uploaded is not None:
         st.header("Results")
 
         # ── UMAP plots ─────────────────────────────────────────────────────────
-        st.subheader("UMAP — Cluster Assignment")
+        st.subheader("UMAP Cluster Assignment")
         umap_cols = st.columns(2)
         if "umap_overview.png" in results["plots"]:
             umap_cols[0].image(results["plots"]["umap_overview.png"], caption="UMAP Overview", use_container_width=True)
@@ -371,7 +371,7 @@ if uploaded is not None:
 
         # ── Plausibility plots ─────────────────────────────────────────────────
         scheme_keys = (
-            ["Standard", "TCR facing weighted", "SASA", "HSE"] if blosum_scheme == "all"
+            ["Standard", "TCR facing weighted", "SASA", "HSE"] if blosum_scheme == "All"
             else [blosum_scheme]
         )
         scheme_plot_keys = [s for s in scheme_keys if f"plausibility_{s}" in results["plots"]]
