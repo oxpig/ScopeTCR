@@ -302,6 +302,14 @@ uploaded = st.file_uploader(
     help="Must contain a 9-mer peptide in an HLA-A*02:01 pMHC complex.",
 )
 
+# Clear previous results as soon as the uploaded file changes
+current_file_id = uploaded.file_id if uploaded is not None else None
+if st.session_state.get("last_file_id") != current_file_id:
+    st.session_state.pop("results", None)
+    st.session_state.pop("log", None)
+    st.session_state.pop("sid", None)
+    st.session_state["last_file_id"] = current_file_id
+
 if uploaded is not None:
     pdb_bytes = uploaded.read()
     sid = Path(uploaded.name).stem
