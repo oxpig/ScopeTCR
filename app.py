@@ -73,39 +73,76 @@ with st.sidebar:
             "Peptide-only PDBs will fall back to uniform weights.",
         )
 
-    st.subheader("Classification Thresholds")
+    _BLOSUM_DEFAULTS = {"blosum_thresh": 20.0, "blosum_floor": 15.0}
+    _ANGULAR_DEFAULTS = {"angular_thresh": 0.25, "angular_borderline": 0.30}
+
+    st.subheader("BLOSUM Thresholds")
+    col_b1, col_b2 = st.columns([3, 1])
+    with col_b1:
+        st.write("")
+    with col_b2:
+        if st.button("Reset", key="reset_blosum"):
+            for k, v in _BLOSUM_DEFAULTS.items():
+                st.session_state[k] = v
+            st.rerun()
+
     blosum_thresh = st.number_input(
-        "BLOSUM threshold (Likely TP)",
-        value=20.0,
+        "BLOSUM threshold (Likely True Positive)",
+        value=_BLOSUM_DEFAULTS["blosum_thresh"],
         min_value=0.0,
         step=1.0,
-        help="Minimum BLOSUM score for a candidate to enter the Likely_TP region.",
+        key="blosum_thresh",
+        help="Minimum BLOSUM score for a candidate to enter the Likely True Positive region.",
     )
     blosum_floor = st.number_input(
         "BLOSUM floor (Pareto gate)",
-        value=15.0,
+        value=_BLOSUM_DEFAULTS["blosum_floor"],
         min_value=0.0,
         step=1.0,
+        key="blosum_floor",
         help="Minimum BLOSUM score to be considered in the Pareto ranking at all.",
     )
+    if blosum_floor > blosum_thresh:
+        st.error(
+            "BLOSUM floor cannot be higher than the BLOSUM threshold. "
+            "The floor must be less than or equal to the threshold."
+        )
+
+    st.subheader("Angular Thresholds")
+    col_a1, col_a2 = st.columns([3, 1])
+    with col_a1:
+        st.write("")
+    with col_a2:
+        if st.button("Reset", key="reset_angular"):
+            for k, v in _ANGULAR_DEFAULTS.items():
+                st.session_state[k] = v
+            st.rerun()
+
     angular_thresh = st.number_input(
-        "Angular threshold (Likely TP)",
-        value=0.25,
+        "Angular threshold (Likely True Positive)",
+        value=_ANGULAR_DEFAULTS["angular_thresh"],
         min_value=0.0,
         max_value=1.0,
         step=0.01,
         format="%.2f",
-        help="Maximum angular distance for a candidate to enter the Likely_TP region.",
+        key="angular_thresh",
+        help="Maximum angular distance for a candidate to enter the Likely True Positive region.",
     )
     angular_borderline = st.number_input(
-        "Angular borderline (Borderline TP)",
-        value=0.30,
+        "Angular borderline (Borderline True Positive)",
+        value=_ANGULAR_DEFAULTS["angular_borderline"],
         min_value=0.0,
         max_value=1.0,
         step=0.01,
         format="%.2f",
-        help="Angular distance upper bound for the Borderline_TP_by_Angular region.",
+        key="angular_borderline",
+        help="Angular distance upper bound for the Borderline True Positive region.",
     )
+    if angular_thresh > angular_borderline:
+        st.error(
+            "Angular threshold cannot be higher than the angular borderline. "
+            "The Likely True Positive threshold must be less than or equal to the borderline."
+        )
 
     st.markdown("---")
     st.caption("Pre-trained artifacts are auto-downloaded on first run (~/.scopetcr/artifacts).")
@@ -253,7 +290,8 @@ if uploaded is not None:
 
     st.success(f"Valid 9-mer detected — sequence: **{seq}**")
 
-    run_btn = st.button("Run ScopeTCR", type="primary", use_container_width=True)
+    thresholds_valid = blosum_floor <= blosum_thresh and angular_thresh <= angular_borderline
+    run_btn = st.button("Run ScopeTCR", type="primary", use_container_width=True, disabled=not thresholds_valid)
 
     if run_btn or "results" in st.session_state:
         if run_btn:
@@ -349,7 +387,7 @@ if uploaded is not None:
 
         if results.get("assignments"):
             st.download_button(
-                "Download cluster assignments (new_assignments.csv)",
+                "⬇ Download cluster assignments (new_assignments.csv)",
                 data=results["assignments"],
                 file_name=f"{display_sid}_assignments.csv",
                 mime="text/csv",
@@ -357,7 +395,7 @@ if uploaded is not None:
 
         if "angular" in results.get("csvs", {}):
             st.download_button(
-                "Download candidates by angular distance",
+                "⬇ Download candidates by angular distance",
                 data=results["csvs"]["angular"],
                 file_name=f"{display_sid}_by_angular_distance.csv",
                 mime="text/csv",
@@ -374,7 +412,7 @@ if uploaded is not None:
             for idx, region in enumerate(REGION_LABELS):
                 if region in scheme_csvs:
                     region_cols[idx % 3].download_button(
-                        f"Download {region.replace('_', ' ')}",
+                        f"⬇ {region.replace('_', ' ')}",
                         data=scheme_csvs[region],
                         file_name=f"{display_sid}_{s}_{region}.csv",
                         mime="text/csv",
