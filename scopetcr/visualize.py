@@ -104,6 +104,7 @@ def plot_umap_publication(
     medoids_xy=None,
     medoid_seqs=None,
     out_path: Path = None,
+    dpi: int = None,
 ):
     plt.rcParams.update({
         "figure.facecolor": "white",
@@ -186,7 +187,7 @@ def plot_umap_publication(
     ax.grid(False)
     plt.tight_layout()
     if out_path:
-        plt.savefig(out_path, dpi=600)
+        plt.savefig(out_path, dpi=dpi if dpi is not None else 600)
     plt.close()
     plt.rcParams.update(plt.rcParamsDefault)
     if out_path:
@@ -262,6 +263,7 @@ def plot_plausibility(
     blosum_col: str = "blosum_score",
     known_xr: list = None,
     out_path: Path = None,
+    dpi: int = None,
 ):
     if known_xr is None:
         known_xr = []
@@ -367,6 +369,6 @@ def plot_plausibility(
 
     plt.tight_layout()
     if out_path:
-        plt.savefig(out_path, dpi=400)
+        plt.savefig(out_path, dpi=dpi if dpi is not None else 400)
     plt.close()
     plt.rcParams.update(plt.rcParamsDefault)

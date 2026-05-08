@@ -20,10 +20,27 @@ from pathlib import Path
 import streamlit as st
 from Bio import PDB
 
+import numpy as np
 import scopetcr.utils as _utils
 from scopetcr.artifacts import get_artifacts
-from scopetcr.inference import run as scopetcr_run
+from scopetcr.inference import run as scopetcr_run, load_artifacts as _load_artifacts
 from scopetcr.utils import _select_peptide_chain, _extract_9mer_sequence
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Cached artifact loading + Numba pre-warm (runs once at server startup)
+# ──────────────────────────────────────────────────────────────────────────────
+
+@st.cache_resource(show_spinner="Loading artifacts and warming up model…")
+def _load_artifacts_cached(artifacts_dir: str) -> dict:
+    data = _load_artifacts(artifacts_dir)
+    # Trigger Numba JIT compilation now so the user's first run isn't slow
+    if data["umap_model"] is not None:
+        try:
+            data["umap_model"].transform(np.zeros((1, 36), dtype=np.float32))
+        except Exception:
+            pass
+    return data
+
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Page config
@@ -339,37 +356,47 @@ if uploaded is not None:
 
                 _patch_thresholds(blosum_thresh, blosum_floor, angular_thresh, angular_borderline)
 
-                spinner_msg = (
-                    "Running ScopeTCR…"
-                    if artifacts_path_override
-                    else "Running ScopeTCR… (artifacts download on first run may take a moment)"
-                )
-                with st.spinner(spinner_msg):
-                    log_buf = io.StringIO()
-                    try:
-                        if artifacts_path_override:
-                            artifacts_dir = artifacts_path_override
-                        else:
-                            artifacts_dir = get_artifacts()
-                        with redirect_stdout(log_buf):
-                            scopetcr_run(
-                                input_dir=str(input_dir),
-                                artifacts_dir=str(artifacts_dir),
-                                output_dir=str(output_dir),
-                                blosum_scheme=SCHEME_INTERNAL[blosum_scheme],
-                                blosum_thresh=blosum_thresh,
-                                blosum_floor=blosum_floor,
-                                angular_thresh=angular_thresh,
-                                angular_borderline=angular_borderline,
-                            )
-                        st.session_state["results"] = _collect_results(output_dir, sid, blosum_scheme)
-                        st.session_state["log"]     = log_buf.getvalue()
-                        st.session_state["sid"]     = sid
-                    except Exception as exc:
-                        _restore_thresholds()
-                        shutil.rmtree(tmpdir, ignore_errors=True)
-                        st.error(f"**ScopeTCR error:** {exc}")
-                        st.stop()
+                log_buf = io.StringIO()
+                try:
+                    if artifacts_path_override:
+                        artifacts_dir = artifacts_path_override
+                    else:
+                        artifacts_dir = get_artifacts()
+                    preloaded = _load_artifacts_cached(str(artifacts_dir))
+
+                    progress_bar = st.progress(0, text="Starting…")
+                    status_text  = st.empty()
+
+                    def _on_progress(frac: float, msg: str):
+                        pct = int(frac * 100)
+                        progress_bar.progress(frac, text=f"{pct}% — {msg}")
+                        status_text.caption(msg)
+
+                    with redirect_stdout(log_buf):
+                        scopetcr_run(
+                            input_dir=str(input_dir),
+                            artifacts_dir=str(artifacts_dir),
+                            output_dir=str(output_dir),
+                            blosum_scheme=SCHEME_INTERNAL[blosum_scheme],
+                            blosum_thresh=blosum_thresh,
+                            blosum_floor=blosum_floor,
+                            angular_thresh=angular_thresh,
+                            angular_borderline=angular_borderline,
+                            _preloaded=preloaded,
+                            plot_dpi=150,
+                            progress_callback=_on_progress,
+                        )
+
+                    progress_bar.empty()
+                    status_text.empty()
+                    st.session_state["results"] = _collect_results(output_dir, sid, blosum_scheme)
+                    st.session_state["log"]     = log_buf.getvalue()
+                    st.session_state["sid"]     = sid
+                except Exception as exc:
+                    _restore_thresholds()
+                    shutil.rmtree(tmpdir, ignore_errors=True)
+                    st.error(f"**ScopeTCR error:** {exc}")
+                    st.stop()
 
             finally:
                 _restore_thresholds()

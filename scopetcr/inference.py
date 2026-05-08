@@ -22,8 +22,8 @@ from scopetcr.utils import (
     angular_distance_between_two,
     angular_distance_to_medoids,
     best_angular_known,
-    blosum_score,
-    blosum_score_position_specific,
+    blosum_score_batch,
+    blosum_score_position_specific_batch,
     build_36d_features,
     _cb_dir_in_local_frame,
     classify_region,
@@ -39,6 +39,7 @@ from scopetcr.utils import (
     _phi_psi_9_positions,
     _select_peptide_chain,
     sasa_to_blosum_weights,
+    seqs_to_idx,
     tolerance_binned_ranks,
 )
 from scopetcr.visualize import (
@@ -81,7 +82,7 @@ def _project_medoids(umap_model, medoids_phi, medoids_psi,
 
 
 def _save_region_csvs(df_pareto, query_seq, sid, out_root,
-                      known_xr, blosum_col, output_subdir):
+                      known_xr, blosum_col, output_subdir, plot_dpi=None):
     """Write per-region CSVs and the plausibility scatter plot."""
     df = df_pareto.copy()
     df["region"] = df.apply(
@@ -108,6 +109,7 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
         df=df, query_seq=query_seq, sid=sid,
         blosum_col=blosum_col, known_xr=known_xr,
         out_path=plot_dir / f"plausibility_{sid}.png",
+        dpi=plot_dpi,
     )
 
     # Console summary for known XR
@@ -129,7 +131,7 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
 
 
 def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
-                         score_col, floor, output_subdir, pareto_key):
+                         score_col, floor, output_subdir, pareto_key, plot_dpi=None):
     """Generic Pareto gate + sort + region split for any BLOSUM variant."""
     passes = df_all[score_col] >= floor
     df_pass = df_all[passes].copy()
@@ -171,8 +173,91 @@ def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
     print(f"    Passed gate: {passes.sum()} | Likely_True_Positive: {n_tp} | Plausible_False_Negative: {n_fn}")
 
     _save_region_csvs(sorted_df, seq, sid, out_root, known_xr,
-                      score_col, f"{output_subdir}/region_split_with_plots")
+                      score_col, f"{output_subdir}/region_split_with_plots", plot_dpi=plot_dpi)
     return sorted_df
+
+
+# ============================================================
+# Artifact loading (separable from inference for caching)
+# ============================================================
+
+def load_artifacts(artifacts_dir) -> dict:
+    """
+    Load all training artifacts into memory and return as a dict.
+
+    Separating loading from inference allows callers (e.g. a web server) to
+    cache the result and avoid reloading from disk on every prediction.
+    """
+    artifacts = Path(artifacts_dir)
+
+    medoids_phi  = np.load(artifacts / "medoids_phi.npy")
+    medoids_psi  = np.load(artifacts / "medoids_psi.npy")
+    medoids_feat = np.load(artifacts / "medoids_features_36d.npy")
+
+    cb_dir_train   = np.load(artifacts / "cb_dir.npy")
+    cb_valid_train = np.load(artifacts / "cb_valid.npy")
+    train_ids      = np.load(artifacts / "train_structure_ids.npy", allow_pickle=True)
+    train_seqs     = np.load(artifacts / "train_sequences.npy",      allow_pickle=True)
+    train_labels   = np.load(artifacts / "cluster_labels.npy")
+    train_phi      = np.load(artifacts / "train_phi.npy")
+    train_psi      = np.load(artifacts / "train_psi.npy")
+
+    medoid_seqs = None
+    midx_path = artifacts / "medoid_indices.npy"
+    if midx_path.exists():
+        medoid_seqs = train_seqs[np.load(midx_path)]
+
+    circ     = artifacts / "circ_means"
+    phi_s_mu = np.load(circ / "phi_s_mu.npy")
+    phi_c_mu = np.load(circ / "phi_c_mu.npy")
+    psi_s_mu = np.load(circ / "psi_s_mu.npy")
+    psi_c_mu = np.load(circ / "psi_c_mu.npy")
+
+    train_stats_path = artifacts / "train_stats.json"
+    train_stats = json.loads(train_stats_path.read_text()) if train_stats_path.exists() else {}
+
+    train_umap = None
+    tu_path = artifacts / "train_umap_embedding.npy"
+    if tu_path.exists():
+        train_umap = np.load(tu_path)
+        print(f"[ScopeTCR] Training UMAP: {train_umap.shape}")
+
+    umap_model = None
+    try:
+        umap_model = load_umap(artifacts, verbose=True)
+    except Exception as e:
+        print(f"[ScopeTCR] UMAP unavailable: {e}")
+
+    medoids_xy = None
+    if umap_model is not None:
+        try:
+            medoids_xy = _project_medoids(umap_model, medoids_phi, medoids_psi,
+                                          phi_s_mu, phi_c_mu, psi_s_mu, psi_c_mu)
+        except Exception as e:
+            print(f"[ScopeTCR] Could not project medoids: {e}")
+
+    return {
+        "medoids_phi":    medoids_phi,
+        "medoids_psi":    medoids_psi,
+        "medoids_feat":   medoids_feat,
+        "medoids_xy":     medoids_xy,
+        "medoid_seqs":    medoid_seqs,
+        "cb_dir_train":   cb_dir_train,
+        "cb_valid_train": cb_valid_train,
+        "train_ids":      train_ids,
+        "train_seqs":     train_seqs,
+        "train_labels":   train_labels,
+        "train_phi":      train_phi,
+        "train_psi":      train_psi,
+        "phi_s_mu":       phi_s_mu,
+        "phi_c_mu":       phi_c_mu,
+        "psi_s_mu":       psi_s_mu,
+        "psi_c_mu":       psi_c_mu,
+        "train_stats":    train_stats,
+        "train_umap":     train_umap,
+        "umap_model":     umap_model,
+        "train_seqs_idx": seqs_to_idx(train_seqs),
+    }
 
 
 # ============================================================
@@ -181,7 +266,9 @@ def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
 
 def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
         blosum_thresh: float = 20.0, blosum_floor: float = 15.0,
-        angular_thresh: float = 0.25, angular_borderline: float = 0.30):
+        angular_thresh: float = 0.25, angular_borderline: float = 0.30,
+        _preloaded: dict = None, plot_dpi: int = None,
+        progress_callback=None):
     """
     Run full ScopeTCR inference pipeline.
 
@@ -192,6 +279,10 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     output_dir    : str | Path  Root directory for all outputs.
     blosum_scheme : str         One of 'standard', 'tcr', 'sasa', 'hse', 'all'.
     """
+    def _progress(frac: float, msg: str):
+        if progress_callback is not None:
+            progress_callback(frac, msg)
+
     blosum_scheme = blosum_scheme.lower()
     if blosum_scheme not in BLOSUM_SCHEMES:
         raise ValueError(
@@ -215,59 +306,40 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     version_banner()
 
     # ------------------------------------------------------------------
-    # Load artifacts
+    # Load artifacts (or use pre-loaded cache)
     # ------------------------------------------------------------------
-    medoids_phi  = np.load(artifacts / "medoids_phi.npy")
-    medoids_psi  = np.load(artifacts / "medoids_psi.npy")
-    medoids_feat = np.load(artifacts / "medoids_features_36d.npy")
+    _progress(0.05, "Loading artifacts…")
+    if _preloaded is not None:
+        print("[ScopeTCR] Using pre-loaded artifacts (cached)")
+        a = _preloaded
+    else:
+        a = load_artifacts(artifacts)
 
-    cb_dir_train  = np.load(artifacts / "cb_dir.npy")
-    cb_valid_train = np.load(artifacts / "cb_valid.npy")
-    train_ids     = np.load(artifacts / "train_structure_ids.npy", allow_pickle=True)
-    train_seqs    = np.load(artifacts / "train_sequences.npy",      allow_pickle=True)
-    train_labels  = np.load(artifacts / "cluster_labels.npy")
-
-    medoid_idx_path = artifacts / "medoid_indices.npy"
-    medoid_seqs = None
-    if medoid_idx_path.exists():
-        medoid_indices = np.load(medoid_idx_path)
-        medoid_seqs = train_seqs[medoid_indices]
-    train_phi     = np.load(artifacts / "train_phi.npy")
-    train_psi     = np.load(artifacts / "train_psi.npy")
-
-    circ = artifacts / "circ_means"
-    phi_s_mu = np.load(circ / "phi_s_mu.npy")
-    phi_c_mu = np.load(circ / "phi_c_mu.npy")
-    psi_s_mu = np.load(circ / "psi_s_mu.npy")
-    psi_c_mu = np.load(circ / "psi_c_mu.npy")
-
-    train_stats_path = artifacts / "train_stats.json"
-    train_stats = json.loads(train_stats_path.read_text()) if train_stats_path.exists() else {}
-
-    train_umap = None
-    tu_path = artifacts / "train_umap_embedding.npy"
-    if tu_path.exists():
-        train_umap = np.load(tu_path)
-        print(f"[ScopeTCR] Training UMAP: {train_umap.shape}")
-
-    # Optional UMAP model
-    umap_model = None
-    try:
-        umap_model = load_umap(artifacts, verbose=True)
-    except Exception as e:
-        print(f"[ScopeTCR] UMAP unavailable: {e}")
-
-    medoids_xy = None
-    if umap_model is not None:
-        try:
-            medoids_xy = _project_medoids(umap_model, medoids_phi, medoids_psi,
-                                          phi_s_mu, phi_c_mu, psi_s_mu, psi_c_mu)
-        except Exception as e:
-            print(f"[ScopeTCR] Could not project medoids: {e}")
+    medoids_phi    = a["medoids_phi"]
+    medoids_psi    = a["medoids_psi"]
+    medoids_feat   = a["medoids_feat"]
+    medoids_xy     = a["medoids_xy"]
+    medoid_seqs    = a["medoid_seqs"]
+    cb_dir_train   = a["cb_dir_train"]
+    cb_valid_train = a["cb_valid_train"]
+    train_ids      = a["train_ids"]
+    train_seqs     = a["train_seqs"]
+    train_labels   = a["train_labels"]
+    train_phi      = a["train_phi"]
+    train_psi      = a["train_psi"]
+    phi_s_mu       = a["phi_s_mu"]
+    phi_c_mu       = a["phi_c_mu"]
+    psi_s_mu       = a["psi_s_mu"]
+    psi_c_mu       = a["psi_c_mu"]
+    train_stats    = a["train_stats"]
+    train_umap     = a["train_umap"]
+    umap_model     = a["umap_model"]
+    train_seqs_idx = a["train_seqs_idx"]
 
     # ------------------------------------------------------------------
     # Process new PDB files
     # ------------------------------------------------------------------
+    _progress(0.10, "Parsing PDB file…")
     parser = PDB.PDBParser(QUIET=True)
     records    = []
     umap_rows  = []
@@ -285,6 +357,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
 
             phi, psi = _phi_psi_9_positions(residues)
             seq      = _extract_9mer_sequence(residues)
+            _progress(0.20, f"Extracted sequence: {seq}")
 
             # CB directions for new peptide
             n = len(residues)
@@ -301,6 +374,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                 cb_dir_new[i]   = u
                 cb_valid_new[i] = ok
 
+            _progress(0.30, "Computing angular distances to cluster medoids…")
             feat36 = build_36d_features(phi, psi, phi_s_mu, phi_c_mu, psi_s_mu, psi_c_mu)
             dists  = angular_distance_to_medoids(phi, psi, medoids_phi, medoids_psi)
             dist_stack.append(dists)
@@ -312,6 +386,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
             margin   = float(second_d - best_d)
             chosen2  = int(order_d[1]) if len(dists) > 1 else -1
 
+            _progress(0.40, f"Assigned to cluster {best_idx + 1} — selecting candidates…")
             # Multi-cluster candidate selection
             within = order_d[dists[order_d] <= T_BASIN]
             cand_clusters = (within[:MAX_CLUSTERS] if len(within) >= MIN_CLUSTERS
@@ -365,6 +440,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
             # ==============================================================
             # 1. Angular-distance sorted
             # ==============================================================
+            _progress(0.50, "Ranking candidates by angular distance…")
             ang_dir = out_root / "candidates_by_angular_distance"
             ang_dir.mkdir(parents=True, exist_ok=True)
             df_ang = df_all.sort_values(
@@ -381,15 +457,16 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
             # 2. Standard BLOSUM Pareto-gated
             # ==============================================================
             if run_standard:
-                blosum_scores = [blosum_score(seq, ts_)[0] for ts_ in df_all["train_sequence"]]
+                _progress(0.58, "Scoring with standard BLOSUM62…")
                 df_bl = df_all.copy()
-                df_bl["blosum_score"] = blosum_scores
+                df_bl["blosum_score"] = blosum_score_batch(seq, train_seqs_idx[idxs])
 
                 df_bl = _run_pareto_pipeline(
                     df_bl, seq, sid, out_root, known_xr,
                     score_col="blosum_score", floor=blosum_floor,
                     output_subdir="candidates_pareto_blosum",
                     pareto_key="pareto_front_gated",
+                    plot_dpi=plot_dpi,
                 )
             else:
                 df_bl = df_all.copy()   # still needed for zoomed UMAP below
@@ -398,19 +475,22 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
             # 3. TCR-facing weighted BLOSUM
             # ==============================================================
             if run_tcr:
-                tcr_scores = [blosum_score_position_specific(seq, ts_, TCR_FACING_WEIGHTS)[0]
-                              for ts_ in df_all["train_sequence"]]
+                _progress(0.66, "Scoring with TCR-facing weighted BLOSUM…")
                 df_tcr = df_all.copy()
-                df_tcr["blosum_tcr_weighted"] = tcr_scores
+                df_tcr["blosum_tcr_weighted"] = blosum_score_position_specific_batch(
+                    seq, train_seqs_idx[idxs], TCR_FACING_WEIGHTS
+                )
 
                 _run_pareto_pipeline(
                     df_tcr, seq, sid, out_root, known_xr,
                     score_col="blosum_tcr_weighted", floor=blosum_floor,
                     output_subdir="candidates_pareto_tcr_weighted",
                     pareto_key="pareto_front_tcr_gated",
+                    plot_dpi=plot_dpi,
                 )
 
             if run_sasa:
+                _progress(0.74, "Scoring with SASA-weighted BLOSUM…")
                 try:
                     sasa_abs = compute_peptide_sasa(structure, residues)
                 except Exception as e:
@@ -420,10 +500,10 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                 sasa_rel = compute_relative_sasa(sasa_abs, seq)
                 sasa_w   = sasa_to_blosum_weights(sasa_rel)
 
-                sasa_scores = [blosum_score_position_specific(seq, ts_, sasa_w)[0]
-                               for ts_ in df_all["train_sequence"]]
                 df_sasa = df_all.copy()
-                df_sasa["blosum_sasa_weighted"] = sasa_scores
+                df_sasa["blosum_sasa_weighted"] = blosum_score_position_specific_batch(
+                    seq, train_seqs_idx[idxs], sasa_w
+                )
 
                 sasa_dir = out_root / "candidates_pareto_sasa_weighted"
                 sasa_dir.mkdir(parents=True, exist_ok=True)
@@ -439,9 +519,11 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                     score_col="blosum_sasa_weighted", floor=blosum_floor,
                     output_subdir="candidates_pareto_sasa_weighted",
                     pareto_key="pareto_front_sasa_gated",
+                    plot_dpi=plot_dpi,
                 )
 
             if run_hse:
+                _progress(0.82, "Scoring with HSE-weighted BLOSUM…")
                 try:
                     hse_up, hse_down = compute_peptide_hse(structure, residues)
                 except Exception as e:
@@ -451,10 +533,10 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
 
                 hse_w = hse_to_blosum_weights(hse_up)
 
-                hse_scores = [blosum_score_position_specific(seq, ts_, hse_w)[0]
-                              for ts_ in df_all["train_sequence"]]
                 df_hse = df_all.copy()
-                df_hse["blosum_hse_weighted"] = hse_scores
+                df_hse["blosum_hse_weighted"] = blosum_score_position_specific_batch(
+                    seq, train_seqs_idx[idxs], hse_w
+                )
 
                 hse_dir = out_root / "candidates_pareto_hse_weighted"
                 hse_dir.mkdir(parents=True, exist_ok=True)
@@ -469,6 +551,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                     score_col="blosum_hse_weighted", floor=blosum_floor,
                     output_subdir="candidates_pareto_hse_weighted",
                     pareto_key="pareto_front_hse_gated",
+                    plot_dpi=plot_dpi,
                 )
 
             # ==============================================================
@@ -531,6 +614,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     # ------------------------------------------------------------------
     # Overview plots
     # ------------------------------------------------------------------
+    _progress(0.90, "Generating UMAP plot…")
     umap_arr = out_df[["umap_x","umap_y"]].to_numpy(dtype=float)
 
     if train_umap is not None and np.isfinite(umap_arr).any():
@@ -538,8 +622,10 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
             out_df=out_df, train_umap=train_umap, umap_rows=umap_arr,
             medoids_xy=medoids_xy, medoid_seqs=medoid_seqs,
             out_path=plots_dir / "umap_overview.png",
+            dpi=plot_dpi,
         )
 
+    _progress(1.0, "Done!")
     print("\n[ScopeTCR] Done!")
     return out_df
 

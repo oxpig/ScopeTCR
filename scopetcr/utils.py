@@ -55,6 +55,60 @@ def _parse_blosum62(raw: str) -> dict:
 
 BLOSUM62: dict = _parse_blosum62(_BLOSUM62_RAW)
 
+# ── Vectorised BLOSUM scoring ────────────────────────────────────────────────
+# Build a 26×26 numpy matrix indexed by uppercase ASCII offset (A=0 … Z=25).
+# Unknown amino acids fall back to score -4.
+_ORD_A = ord("A")
+BLOSUM62_MATRIX = np.full((26, 26), -4, dtype=np.int32)
+for (_a, _b), _s in BLOSUM62.items():
+    BLOSUM62_MATRIX[ord(_a) - _ORD_A, ord(_b) - _ORD_A] = _s
+
+
+def seqs_to_idx(seqs) -> np.ndarray:
+    """Convert an iterable of equal-length AA strings to a (N, L) int32 array."""
+    arr = np.frombuffer(
+        b"".join(s.upper().encode("ascii") for s in seqs), dtype=np.uint8
+    ).reshape(len(seqs), -1)
+    return (arr - _ORD_A).astype(np.int32)
+
+
+def blosum_score_batch(query_seq: str, train_idx: np.ndarray) -> np.ndarray:
+    """
+    Vectorised BLOSUM62 score of *query_seq* against N pre-indexed sequences.
+
+    Parameters
+    ----------
+    query_seq  : str           9-mer query sequence.
+    train_idx  : (N, 9) int32  Pre-computed AA index array from seqs_to_idx().
+
+    Returns
+    -------
+    (N,) int32 array of scores.
+    """
+    q_idx = np.frombuffer(query_seq.upper().encode("ascii"), dtype=np.uint8) - _ORD_A
+    return BLOSUM62_MATRIX[q_idx, train_idx].sum(axis=1)
+
+
+def blosum_score_position_specific_batch(
+    query_seq: str, train_idx: np.ndarray, weights: np.ndarray
+) -> np.ndarray:
+    """
+    Vectorised position-weighted BLOSUM62 score.
+
+    Parameters
+    ----------
+    query_seq  : str             9-mer query sequence.
+    train_idx  : (N, 9) int32    Pre-computed AA index array.
+    weights    : (9,) float32    Per-position weights.
+
+    Returns
+    -------
+    (N,) float32 array of weighted scores.
+    """
+    q_idx = np.frombuffer(query_seq.upper().encode("ascii"), dtype=np.uint8) - _ORD_A
+    raw = BLOSUM62_MATRIX[q_idx, train_idx].astype(np.float32)
+    return (raw * weights[np.newaxis, :]).sum(axis=1)
+
 # TCR-facing position weights (P1-P9; anchors zeroed)
 TCR_FACING_WEIGHTS = np.array(
     [0.0, 0.0, 0.4, 2.0, 2.0, 2.0, 1.5, 0.8, 0.0], dtype=np.float32
