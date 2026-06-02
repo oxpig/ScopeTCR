@@ -12,7 +12,6 @@ os.environ.setdefault("NUMBA_NUM_THREADS", "1")
 
 import io
 import shutil
-import sys
 import tempfile
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -61,7 +60,7 @@ with st.sidebar:
     st.subheader("Artifacts")
     artifacts_input = st.text_input(
         "Artifacts directory",
-        value="/Users/kingifashe/phla_project1/1_myproject_clustering/2_paper_figs/artifacts_150",
+        value="",
         placeholder="e.g. /path/to/artifacts",
         help="Path to the training artifacts directory (medoids, UMAP model, etc.).",
     )

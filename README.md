@@ -185,7 +185,7 @@ results/
 
 Pre-trained artifacts (trained on a curated HLA-A\*02:01 pMHC structure database) are hosted on Zenodo:
 
-> **[Download artifacts — Zenodo 10.5281/zenodo.19069410](https://zenodo.org/record/19069410)**
+> **[Download artifacts — Zenodo 10.5281/zenodo.19069410](https://zenodo.org/records/19069410)**
 
 They are downloaded automatically on first use (`~/.scopetcr/artifacts`).
 

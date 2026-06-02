@@ -10,7 +10,7 @@ readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
 authors = [
-    { name = "Your Name", email = "you@example.com" }
+    { name = "kingifashe", email = "ifasheking@gmail.com" }
 ]
 keywords = ["TCR", "pMHC", "cross-reactivity", "immunology", "structural-bioinformatics"]
 classifiers = [
@@ -51,8 +51,8 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/YOUR_USERNAME/scopetcr"
-"Bug Tracker" = "https://github.com/YOUR_USERNAME/scopetcr/issues"
+Homepage = "https://github.com/KingIfashe/scopetcr"
+"Bug Tracker" = "https://github.com/KingIfashe/scopetcr/issues"
 
 [project.scripts]
 scopetcr = "scopetcr.inference:main"

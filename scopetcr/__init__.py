@@ -23,7 +23,7 @@ CLI usage (after ``pip install scopetcr``)::
 """
 
 __version__ = "0.1.0"
-__author__  = "Your Name"
+__author__  = "kingifashe"
 
 from scopetcr.inference import run          # noqa: F401 — public API
 from scopetcr.artifacts import get_artifacts  # noqa: F401

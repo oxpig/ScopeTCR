@@ -1,0 +1,7 @@
+.git/
+.claude/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+openfold-3/

@@ -25,7 +25,7 @@ except ImportError:
 # ---------------------------------------------------------------------------
 # Where artifacts live by default (change URL once you upload to Zenodo)
 # ---------------------------------------------------------------------------
-ARTIFACTS_URL = "https://zenodo.org/record/19069410/files/scopetcr_artifacts.zip"
+ARTIFACTS_URL = "https://zenodo.org/records/19069410/files/scopetcr_artifacts.zip"
 DEFAULT_ARTIFACTS_DIR = Path.home() / ".scopetcr" / "artifacts"
 
 
