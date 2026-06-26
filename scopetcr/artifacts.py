@@ -53,8 +53,14 @@ def get_artifacts(artifacts_dir=None, force_download: bool = False) -> Path:
     Path
         Resolved artifacts directory.
     """
+    import os
     import urllib.request
     import zipfile
+
+    if artifacts_dir is None:
+        bundled = os.environ.get("SCOPETCR_ARTIFACTS_DIR")
+        if bundled:
+            artifacts_dir = bundled
 
     adir = Path(artifacts_dir) if artifacts_dir else DEFAULT_ARTIFACTS_DIR
 

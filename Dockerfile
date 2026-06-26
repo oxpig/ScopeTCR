@@ -12,6 +12,7 @@ COPY . .
 RUN pip install --no-cache-dir ".[web]"
 
 ENV NUMBA_NUM_THREADS=1
+ENV SCOPETCR_ARTIFACTS_DIR=/app/artifacts
 
 EXPOSE 8501
 

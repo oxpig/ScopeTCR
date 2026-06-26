@@ -1,0 +1,11 @@
+{
+  "mode": "kcenter",
+  "n_clusters_found": 150,
+  "requested_k": 150,
+  "multiplier": 0.7,
+  "epsilon_used": null,
+  "random_seed": 42,
+  "distance_metric": "angular_phi_psi_mean",
+  "feature_spec": "9mer_phi_psi_sin_cos_pairnorm_v1",
+  "phi_psi_target_len": 9
+}
