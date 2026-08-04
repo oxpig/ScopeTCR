@@ -14,6 +14,18 @@ RUN pip install --no-cache-dir ".[web]"
 ENV NUMBA_NUM_THREADS=1
 ENV SCOPETCR_ARTIFACTS_DIR=/app/artifacts
 
+# Pre-warm UMAP refit and Numba JIT at build time so first inference is fast
+RUN python -c "\
+import os, numpy as np; \
+os.environ['NUMBA_NUM_THREADS'] = '1'; \
+from scopetcr.artifacts import load_umap; \
+from pathlib import Path; \
+print('Pre-warming UMAP and Numba JIT...'); \
+m = load_umap(Path('/app/artifacts')); \
+m.transform(np.zeros((1, 36), dtype=np.float32)); \
+print('Pre-warm complete.'); \
+"
+
 EXPOSE 8501
 
 HEALTHCHECK CMD curl --fail http://localhost:8501/_stcore/health
