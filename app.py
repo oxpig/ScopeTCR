@@ -32,13 +32,19 @@ from scopetcr.utils import _select_peptide_chain, _extract_9mer_sequence
 @st.cache_resource(show_spinner="Loading artifacts and warming up model…")
 def _load_artifacts_cached(artifacts_dir: str) -> dict:
     data = _load_artifacts(artifacts_dir)
-    # Trigger Numba JIT compilation now so the user's first run isn't slow
     if data["umap_model"] is not None:
         try:
             data["umap_model"].transform(np.zeros((1, 36), dtype=np.float32))
         except Exception:
             pass
     return data
+
+
+# Pre-load default artifacts at server startup so first Run click is instant
+try:
+    _load_artifacts_cached(str(get_artifacts()))
+except Exception:
+    pass
 
 
 # ──────────────────────────────────────────────────────────────────────────────
