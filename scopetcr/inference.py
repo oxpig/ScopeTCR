@@ -44,7 +44,7 @@ from scopetcr.utils import (
     tolerance_binned_ranks,
 )
 from scopetcr.visualize import (
-    plot_plausibility,
+    plot_mimic_prioritisation,
     plot_umap_publication,
 )
 
@@ -56,6 +56,7 @@ BLOSUM_FLOOR   = 15     # gate for standard / TCR / SASA / HSE / physchem Pareto
 
 # Valid scoring scheme names (used in CLI --blosum flag)
 BLOSUM_SCHEMES = ("standard", "tcr", "sasa", "hse", "physchem", "all")
+_BLOSUM_INDIVIDUAL = frozenset(("standard", "tcr", "sasa", "hse", "physchem"))
 BLOSUM_SCHEME_HELP = (
     "Which scoring scheme to use for candidate ranking. "
     "Choices: "
@@ -85,7 +86,7 @@ def _project_medoids(umap_model, medoids_phi, medoids_psi,
 
 def _save_region_csvs(df_pareto, query_seq, sid, out_root,
                       known_xr, blosum_col, output_subdir, plot_dpi=None):
-    """Write per-region CSVs and the plausibility scatter plot."""
+    """Write per-region CSVs and the mimic prioritisation scatter plot."""
     df = df_pareto.copy()
     df["region"] = df.apply(
         lambda r: classify_region(r[blosum_col], r["angular_dist_to_query"]), axis=1
@@ -107,10 +108,10 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
 
     plot_dir = out_root / output_subdir / "plots"
     plot_dir.mkdir(parents=True, exist_ok=True)
-    plot_plausibility(
+    plot_mimic_prioritisation(
         df=df, query_seq=query_seq, sid=sid,
         blosum_col=blosum_col, known_xr=known_xr,
-        out_path=plot_dir / f"plausibility_{sid}.png",
+        out_path=plot_dir / f"mimic_prioritisation_{sid}.png",
         dpi=plot_dpi,
     )
 
@@ -128,13 +129,13 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
                   f"ang={best['angular_dist_to_query']:.4f}  → {zone}")
 
     print(f"  ✓ Region CSVs  → {region_dir}")
-    print(f"  ✓ Plot         → {plot_dir / f'plausibility_{sid}.png'}")
+    print(f"  ✓ Plot         → {plot_dir / f'mimic_prioritisation_{sid}.png'}")
     return df
 
 
 def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
                          score_col, floor, output_subdir, pareto_key, plot_dpi=None):
-    """Generic Pareto gate + sort + region split for any BLOSUM variant."""
+    """Generic Pareto ranking + region split for any scoring variant."""
     passes = df_all[score_col] >= floor
     df_pass = df_all[passes].copy()
     df_fail = df_all[~passes].copy()
@@ -280,7 +281,8 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     input_dir       : str | Path    Directory containing new 9-mer PDB files.
     artifacts_dir   : str | Path    Training artifacts directory.
     output_dir      : str | Path    Root directory for all outputs.
-    blosum_scheme   : str           One of 'standard', 'tcr', 'sasa', 'hse', 'physchem', 'all'.
+    blosum_scheme   : str | set     One of 'standard', 'tcr', 'sasa', 'hse', 'physchem', 'all',
+                                    or a set/list of individual scheme names to run selectively.
     tcr_weights     : (9,) float32  Per-position weights for TCR scheme.
                                     Defaults to TCR_FACING_WEIGHTS if None.
     """
@@ -288,24 +290,35 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
         if progress_callback is not None:
             progress_callback(frac, msg)
 
-    blosum_scheme = blosum_scheme.lower()
-    if blosum_scheme not in BLOSUM_SCHEMES:
-        raise ValueError(
-            f"Unknown --blosum scheme '{blosum_scheme}'. "
-            f"Choose from: {', '.join(BLOSUM_SCHEMES)}"
-        )
+    # Normalise blosum_scheme to a frozenset of individual scheme names.
+    if isinstance(blosum_scheme, str):
+        blosum_scheme = blosum_scheme.lower()
+        if blosum_scheme not in BLOSUM_SCHEMES:
+            raise ValueError(
+                f"Unknown --blosum scheme '{blosum_scheme}'. "
+                f"Choose from: {', '.join(BLOSUM_SCHEMES)}"
+            )
+        _schemes = _BLOSUM_INDIVIDUAL if blosum_scheme == "all" else frozenset((blosum_scheme,))
+    else:
+        _schemes = frozenset(s.lower() for s in blosum_scheme)
+        invalid = _schemes - _BLOSUM_INDIVIDUAL
+        if invalid:
+            raise ValueError(
+                f"Unknown scheme(s): {', '.join(sorted(invalid))}. "
+                f"Choose from: {', '.join(sorted(_BLOSUM_INDIVIDUAL))}"
+            )
 
     _tcr_weights = TCR_FACING_WEIGHTS if tcr_weights is None else np.asarray(tcr_weights, dtype=np.float32)
     if _tcr_weights.shape != (9,):
         raise ValueError(f"tcr_weights must have exactly 9 elements, got {_tcr_weights.shape}")
 
-    run_standard = blosum_scheme in ("standard", "all")
-    run_tcr      = blosum_scheme in ("tcr",      "all")
-    run_sasa     = blosum_scheme in ("sasa",     "all")
-    run_hse      = blosum_scheme in ("hse",      "all")
-    run_physchem = blosum_scheme in ("physchem", "all")
+    run_standard = "standard" in _schemes
+    run_tcr      = "tcr"      in _schemes
+    run_sasa     = "sasa"     in _schemes
+    run_hse      = "hse"      in _schemes
+    run_physchem = "physchem" in _schemes
 
-    print(f"[ScopeTCR] BLOSUM scheme: {blosum_scheme}")
+    print(f"[ScopeTCR] Schemes: {', '.join(sorted(_schemes))}")
     artifacts = Path(artifacts_dir)
     out_root  = Path(output_dir)
     plots_dir = out_root / "umap_plots"
@@ -702,7 +715,7 @@ def main():
     ap.add_argument("--blosum_thresh",      type=float, default=20.0, metavar="FLOAT",
                     help="Min BLOSUM score for High_Priority_Mimic region (default: 20.0)")
     ap.add_argument("--blosum_floor",       type=float, default=15.0, metavar="FLOAT",
-                    help="Min BLOSUM score to enter Pareto gate (default: 15.0)")
+                    help="Min sequence score to enter Pareto ranking (default: 15.0)")
     ap.add_argument("--angular_thresh",     type=float, default=0.25, metavar="FLOAT",
                     help="Angular distance cutoff for High_Priority_Mimic region (default: 0.25)")
     ap.add_argument("--angular_borderline", type=float, default=0.30, metavar="FLOAT",

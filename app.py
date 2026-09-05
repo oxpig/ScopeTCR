@@ -82,18 +82,19 @@ with st.sidebar:
             st.success("Using local artifacts")
 
     st.subheader("Sequence Scoring Scheme")
-    seq_scheme = st.selectbox(
-        "Scheme",
-        options=["All sequence schemes", "Standard", "TCR facing weighted", "SASA"],
-        index=0,
+    seq_schemes = st.multiselect(
+        "Schemes",
+        options=["Standard", "TCR facing weighted", "SASA"],
+        default=["Standard", "TCR facing weighted", "SASA"],
         help=(
             "**Standard** — uniform BLOSUM62\n\n"
             "**TCR facing weighted** — P4–P7 upweighted, anchor positions zeroed\n\n"
-            "**SASA** — solvent-exposure weighted (needs full pMHC complex)\n\n"
-            "**All sequence schemes** — run Standard, TCR facing weighted, and SASA together"
+            "**SASA** — solvent-exposure weighted (needs full pMHC complex)"
         ),
     )
-    if seq_scheme in ("SASA", "All sequence schemes"):
+    if not seq_schemes:
+        st.warning("Select at least one sequence scoring scheme.")
+    if "SASA" in seq_schemes:
         st.info(
             "SASA scheme works best with the full pMHC complex (all chains). "
             "Peptide-only PDBs will fall back to uniform weights.",
@@ -102,7 +103,7 @@ with st.sidebar:
     # TCR per-position weights (only shown when TCR scheme is active)
     _TCR_WEIGHT_DEFAULTS = "0.0,0.0,0.4,2.0,2.0,2.0,1.5,0.8,0.0"
     tcr_weights_arr = None
-    if seq_scheme in ("TCR facing weighted", "All sequence schemes"):
+    if "TCR facing weighted" in seq_schemes:
         tcr_weights_raw = st.text_input(
             "TCR per-position weights (P1–P9)",
             value=_TCR_WEIGHT_DEFAULTS,
@@ -138,18 +139,16 @@ with st.sidebar:
             "the full pMHC complex (all chains).",
         )
 
-    # Determine the internal blosum_scheme value passed to scopetcr_run()
+    # Build the set of internal scheme names to pass to scopetcr_run().
     _SEQ_SCHEME_INTERNAL = {
-        "All sequence schemes": "all",
-        "Standard":             "standard",
-        "TCR facing weighted":  "tcr",
-        "SASA":                 "sasa",
+        "Standard":            "standard",
+        "TCR facing weighted": "tcr",
+        "SASA":                "sasa",
     }
-    # When physchem is on we run "all" so that both sequence and physchem results are produced.
-    # When seq_scheme is "All sequence schemes" without physchem we also use "all" (runs standard+tcr+sasa).
-    blosum_scheme_internal = _SEQ_SCHEME_INTERNAL[seq_scheme]
+    _selected_internal = {_SEQ_SCHEME_INTERNAL[s] for s in seq_schemes}
     if run_physchem:
-        blosum_scheme_internal = "all"
+        _selected_internal.add("physchem")
+    blosum_scheme_internal = _selected_internal if _selected_internal else {"standard"}
 
     _BLOSUM_DEFAULTS = {"blosum_thresh": 20.0, "blosum_floor": 15.0}
     _ANGULAR_DEFAULTS = {"angular_thresh": 0.25, "angular_borderline": 0.30}
@@ -173,17 +172,16 @@ with st.sidebar:
         help="Minimum sequence score for a candidate to enter the High Priority Mimic region.",
     )
     blosum_floor = st.number_input(
-        "Pareto gate (minimum sequence score)",
+        "Sequence score floor",
         value=_BLOSUM_DEFAULTS["blosum_floor"],
         min_value=0.0,
         step=1.0,
         key="blosum_floor",
-        help="Minimum sequence score to be considered in the Pareto ranking at all.",
+        help="Minimum sequence score to be included in Pareto ranking at all.",
     )
     if blosum_floor > blosum_thresh:
         st.error(
-            "Pareto gate cannot be higher than the High Priority Mimic threshold. "
-            "The floor must be less than or equal to the threshold."
+            "Sequence score floor cannot be higher than the High Priority Mimic threshold."
         )
 
     col_a1, col_a2 = st.columns([3, 1])
@@ -307,7 +305,7 @@ def _restore_thresholds():
     _utils.REGION_ANGULAR_BORDERLINE = 0.30
 
 
-def _collect_results(out_root: Path, sid: str, scheme: str) -> dict:
+def _collect_results(out_root: Path, sid: str, schemes: list) -> dict:
     """Collect all output files for display and download."""
     results = {"plots": {}, "csvs": {}, "assignments": None}
 
@@ -317,16 +315,13 @@ def _collect_results(out_root: Path, sid: str, scheme: str) -> dict:
         if p.exists():
             results["plots"][name] = p.read_bytes()
 
-    # Per-scheme plausibility plots + region CSVs
-    schemes_to_collect = (
-        ["Standard", "TCR facing weighted", "SASA", "Physchem"] if scheme == "All"
-        else [scheme]
-    )
+    # Per-scheme mimic prioritisation plots + region CSVs
+    schemes_to_collect = schemes
     for s in schemes_to_collect:
         subdir = SCHEME_SUBDIRS[s]
-        plot_path = out_root / subdir / "region_split_with_plots" / "plots" / f"plausibility_{sid}.png"
+        plot_path = out_root / subdir / "region_split_with_plots" / "plots" / f"mimic_prioritisation_{sid}.png"
         if plot_path.exists():
-            results["plots"][f"plausibility_{s}"] = plot_path.read_bytes()
+            results["plots"][f"mimic_prioritisation_{s}"] = plot_path.read_bytes()
 
         region_dir = out_root / subdir / "region_split_with_plots" / sid
         if region_dir.exists():
@@ -385,7 +380,9 @@ if uploaded is not None:
     st.success(f"Valid 9-mer detected. sequence: **{seq}**")
 
     thresholds_valid = blosum_floor <= blosum_thresh and angular_thresh <= angular_borderline
-    run_btn = st.button("Run ScopeTCR", type="primary", use_container_width=True, disabled=not thresholds_valid)
+    schemes_valid = bool(seq_schemes) or run_physchem
+    run_btn = st.button("Run ScopeTCR", type="primary", use_container_width=True,
+                        disabled=not (thresholds_valid and schemes_valid))
 
     if run_btn or "results" in st.session_state:
         if run_btn:
@@ -436,8 +433,9 @@ if uploaded is not None:
 
                     progress_bar.empty()
                     status_text.empty()
-                    collect_scheme = "All" if blosum_scheme_internal == "all" else seq_scheme
-                    st.session_state["results"] = _collect_results(output_dir, sid, collect_scheme)
+                    _display_schemes = list(seq_schemes) + (["Physchem"] if run_physchem else [])
+                    st.session_state["results"] = _collect_results(output_dir, sid, _display_schemes)
+                    st.session_state["display_schemes"] = _display_schemes
                     st.session_state["log"]     = log_buf.getvalue()
                     st.session_state["sid"]     = sid
                 except Exception as exc:
@@ -470,25 +468,21 @@ if uploaded is not None:
         if "umap_publication.png" in results["plots"]:
             umap_cols[1].image(results["plots"]["umap_publication.png"], caption="UMAP Publication", use_container_width=True)
 
-        # ── Plausibility plots ─────────────────────────────────────────────────
-        # Build the list of schemes actually shown in results
-        if blosum_scheme_internal == "all":
-            _seq_keys = ["Standard", "TCR facing weighted", "SASA"]
-            scheme_keys = _seq_keys + (["Physchem"] if run_physchem else [])
-        else:
-            scheme_keys = [seq_scheme] + (["Physchem"] if run_physchem else [])
+        # ── Mimic prioritisation plots ─────────────────────────────────────────
+        scheme_keys = st.session_state.get("display_schemes",
+                                           list(seq_schemes) + (["Physchem"] if run_physchem else []))
 
-        scheme_plot_keys = [s for s in scheme_keys if f"plausibility_{s}" in results["plots"]]
+        scheme_plot_keys = [s for s in scheme_keys if f"mimic_prioritisation_{s}" in results["plots"]]
 
         if scheme_plot_keys:
-            st.subheader("Plausibility Scatter Plots")
+            st.subheader("Mimic Prioritisation")
             for i in range(0, len(scheme_plot_keys), 2):
                 cols = st.columns(2)
                 for j, s in enumerate(scheme_plot_keys[i: i + 2]):
                     label = "Physicochemical (Physchem)" if s == "Physchem" else f"{s} — BLOSUM62"
                     cols[j].image(
-                        results["plots"][f"plausibility_{s}"],
-                        caption=f"Plausibility — {label}",
+                        results["plots"][f"mimic_prioritisation_{s}"],
+                        caption=label,
                         use_container_width=True,
                     )
 

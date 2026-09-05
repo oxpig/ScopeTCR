@@ -253,10 +253,10 @@ def plot_umap_zoom_pareto(
 
 
 # ============================================================
-# Plausibility scatter (region classification)
+# Mimic prioritisation scatter (region classification)
 # ============================================================
 
-def plot_plausibility(
+def plot_mimic_prioritisation(
     df: pd.DataFrame,
     query_seq: str,
     sid: str,
@@ -293,17 +293,17 @@ def plot_plausibility(
     fig, ax = plt.subplots(figsize=(13, 10))
 
     ax.scatter(ang[q4],  bl[q4],  s=28,  alpha=0.20, color="#bfbfbf", edgecolors="none", zorder=1,
-               label=f"Likely True Negative (n={q4.sum()})")
+               label=f"Low Priority Candidate (n={q4.sum()})")
     ax.scatter(ang[qB],  bl[qB],  s=55,  alpha=0.70, color="#9467bd", edgecolors="white", linewidths=0.4, zorder=2,
-               label=f"Borderline True Positive (n={qB.sum()})")
+               label=f"Moderate Priority Mimic (n={qB.sum()})")
     ax.scatter(ang[q2],  bl[q2],  s=45,  alpha=0.55, color="#ff7f0e", edgecolors="none", zorder=3,
-               label=f"False Positive by BLOSUM (n={q2.sum()})")
+               label=f"Seq Similar / Structure Divergent (n={q2.sum()})")
     ax.scatter(ang[fnu], bl[fnu], s=55,  alpha=0.60, color="#e07070", edgecolors="white", linewidths=0.4, zorder=4,
-               label=f"Unlikely False Negative (n={fnu.sum()})")
+               label=f"Structure Similar / Chemically Weak (n={fnu.sum()})")
     ax.scatter(ang[fnp], bl[fnp], s=65,  alpha=0.75, color="#1f77b4", edgecolors="white", linewidths=0.5, zorder=5,
-               label=f"Plausible False Negative (n={fnp.sum()})")
+               label=f"Structure Similar / Seq Divergent (n={fnp.sum()})")
     ax.scatter(ang[q1],  bl[q1],  s=65,  alpha=0.85, color="#2ca02c", edgecolors="black", linewidths=0.5, zorder=6,
-               label=f"Likely True Positive (n={q1.sum()})")
+               label=f"High Priority Mimic (n={q1.sum()})")
 
     # Shaded zones
     ax.fill_between([0, AT],  BT, 50,   color="#2ca02c", alpha=0.05, zorder=0)
@@ -316,9 +316,9 @@ def plot_plausibility(
     ax.axhline(BT, color="black",    ls="--", lw=1.5, alpha=0.4)
     ax.axvline(AT, color="black",    ls="--", lw=1.5, alpha=0.4)
     ax.axvline(AB, color="#9467bd",  ls=":",  lw=2.0, alpha=0.75,
-               label=f"Angular borderline ({AB})")
+               label=f"Moderate Priority Mimic boundary ({AB})")
     ax.axhline(BF, color="#e07070",  ls=":",  lw=2,   alpha=0.6,
-               label=f"BLOSUM floor ({BF})")
+               label=f"Sequence score floor ({BF})")
 
     # Known XR overlay
     if known_xr:
@@ -351,9 +351,9 @@ def plot_plausibility(
                    linewidths=1.5, zorder=25, label=f"Target: {query_seq}")
 
     blosum_label = (
-        "BLOSUM62 (HSE-weighted)"   if "hse"  in blosum_col.lower() else
-        "BLOSUM62 (SASA-weighted)"  if "sasa" in blosum_col.lower() else
-        "BLOSUM62 (TCR-weighted)"   if "tcr"  in blosum_col.lower() else
+        "Physicochemical Score (Atchley, SASA-weighted)" if "physchem" in blosum_col.lower() else
+        "BLOSUM62 (SASA-weighted)"                       if "sasa"     in blosum_col.lower() else
+        "BLOSUM62 (TCR-weighted)"                        if "tcr"      in blosum_col.lower() else
         "BLOSUM62 Score"
     )
 
