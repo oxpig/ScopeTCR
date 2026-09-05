@@ -132,12 +132,12 @@ def test_angular_distance_nans():
 # ------------------------------------------------------------------ #
 
 @pytest.mark.parametrize("bl,ang,expected", [
-    (25, 0.20, "Likely_TP"),
-    (25, 0.27, "Borderline_TP_by_Angular"),
-    (25, 0.50, "FP_by_BLOSUM"),
-    (17, 0.20, "Plausible_FN"),
-    (10, 0.20, "Unlikely_FN"),
-    (10, 0.60, "Likely_TN"),
+    (25, 0.20, "High_Priority_Mimic"),
+    (25, 0.27, "Moderate_Priority_Mimic"),
+    (25, 0.50, "Seq_Similar_Structure_Divergent"),
+    (17, 0.20, "Structure_Similar_Seq_Divergent"),
+    (10, 0.20, "Structure_Similar_Chemically_Weak"),
+    (10, 0.60, "Low_Priority_Candidate"),
 ])
 def test_classify_region(bl, ang, expected):
     assert classify_region(bl, ang) == expected
@@ -224,15 +224,15 @@ def test_custom_thresholds_applied():
         _utils.REGION_ANGULAR_THRESH     = 0.15
         _utils.REGION_ANGULAR_BORDERLINE = 0.20
 
-        # BLOSUM=22 ang=0.10 → with defaults would be Likely_TP (22≥20, 0.10≤0.25)
-        # with strict thresholds: 22 < 30 so NOT Likely_TP
-        assert classify_region(22, 0.10) != "Likely_TP"
+        # BLOSUM=22 ang=0.10 → with defaults would be High_Priority_Mimic (22≥20, 0.10≤0.25)
+        # with strict thresholds: 22 < 30 so NOT High_Priority_Mimic
+        assert classify_region(22, 0.10) != "High_Priority_Mimic"
 
-        # BLOSUM=35 ang=0.10 → with strict thresholds: 35≥30, 0.10≤0.15 → Likely_TP
-        assert classify_region(35, 0.10) == "Likely_TP"
+        # BLOSUM=35 ang=0.10 → with strict thresholds: 35≥30, 0.10≤0.15 → High_Priority_Mimic
+        assert classify_region(35, 0.10) == "High_Priority_Mimic"
 
-        # BLOSUM=35 ang=0.17 → 35≥30, 0.15 < 0.17 ≤ 0.20 → Borderline
-        assert classify_region(35, 0.17) == "Borderline_TP_by_Angular"
+        # BLOSUM=35 ang=0.17 → 35≥30, 0.15 < 0.17 ≤ 0.20 → Moderate_Priority_Mimic
+        assert classify_region(35, 0.17) == "Moderate_Priority_Mimic"
 
     finally:
         # Always restore defaults even if test fails

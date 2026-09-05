@@ -24,6 +24,7 @@ from scopetcr.utils import (
     best_angular_known,
     blosum_score_batch,
     blosum_score_position_specific_batch,
+    physicochemical_score_batch,
     build_36d_features,
     _cb_dir_in_local_frame,
     classify_region,
@@ -51,18 +52,19 @@ ANG_TOL        = 1e-3   # angular tolerance for Pareto tie-breaking
 T_BASIN        = 0.45   # backbone-similarity basin radius (for candidate selection)
 MIN_CLUSTERS   = 5
 MAX_CLUSTERS   = 15
-BLOSUM_FLOOR   = 15     # gate for standard / TCR / SASA / HSE Pareto
+BLOSUM_FLOOR   = 15     # gate for standard / TCR / SASA / HSE / physchem Pareto
 
-# Valid BLOSUM scheme names (used in CLI --blosum flag)
-BLOSUM_SCHEMES = ("standard", "tcr", "sasa", "hse", "all")
+# Valid scoring scheme names (used in CLI --blosum flag)
+BLOSUM_SCHEMES = ("standard", "tcr", "sasa", "hse", "physchem", "all")
 BLOSUM_SCHEME_HELP = (
-    "Which BLOSUM scoring scheme to use for candidate ranking. "
+    "Which scoring scheme to use for candidate ranking. "
     "Choices: "
-    "'standard' — uniform BLOSUM62; "
-    "'tcr'      — TCR-facing position weights (P4-P7 upweighted, anchors zeroed); "
-    "'sasa'     — per-structure SASA-relative weights (exposed positions upweighted); "
-    "'hse'      — half-sphere exposure weights (low HSE-up = exposed = upweighted); "
-    "'all'      — run all four schemes (original behaviour). "
+    "'standard'  — uniform BLOSUM62; "
+    "'tcr'       — TCR-facing position weights (P4-P6 upweighted, anchors zeroed); "
+    "'sasa'      — per-structure SASA-relative weights (exposed positions upweighted); "
+    "'hse'       — half-sphere exposure weights (low HSE-up = exposed = upweighted); "
+    "'physchem'  — Atchley (2005) 5-factor physicochemical similarity, SASA-weighted; "
+    "'all'       — run all five schemes. "
     "Default: all"
 )
 
@@ -97,8 +99,8 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
     region_dir = out_root / output_subdir / sid
     region_dir.mkdir(parents=True, exist_ok=True)
 
-    for rname in ["Likely_True_Positive","Borderline_True_Positive","False_Positive_by_BLOSUM",
-                  "Plausible_False_Negative","Unlikely_False_Negative","Likely_True_Negative"]:
+    for rname in ["High_Priority_Mimic","Moderate_Priority_Mimic","Seq_Similar_Structure_Divergent",
+                  "Structure_Similar_Seq_Divergent","Structure_Similar_Chemically_Weak","Low_Priority_Candidate"]:
         sub = df[df["region"] == rname][keep].reset_index(drop=True)
         sub.to_csv(region_dir / f"{rname}.csv", index=False)
         print(f"    {rname}: {len(sub)}")
@@ -167,10 +169,10 @@ def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
             if c in sorted_df.columns]
     sorted_df[keep].to_csv(out_dir / f"{sid}_candidates.csv", index=False)
 
-    n_tp = (sorted_df["region"] == "Likely_True_Positive").sum()
-    n_fn = (sorted_df["region"] == "Plausible_False_Negative").sum()
+    n_tp = (sorted_df["region"] == "High_Priority_Mimic").sum()
+    n_fn = (sorted_df["region"] == "Structure_Similar_Seq_Divergent").sum()
     print(f"  ✓ {output_subdir}/{sid}_candidates.csv")
-    print(f"    Passed gate: {passes.sum()} | Likely_True_Positive: {n_tp} | Plausible_False_Negative: {n_fn}")
+    print(f"    Passed gate: {passes.sum()} | High_Priority_Mimic: {n_tp} | Structure_Similar_Seq_Divergent: {n_fn}")
 
     _save_region_csvs(sorted_df, seq, sid, out_root, known_xr,
                       score_col, f"{output_subdir}/region_split_with_plots", plot_dpi=plot_dpi)
@@ -267,6 +269,7 @@ def load_artifacts(artifacts_dir) -> dict:
 def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
         blosum_thresh: float = 20.0, blosum_floor: float = 15.0,
         angular_thresh: float = 0.25, angular_borderline: float = 0.30,
+        tcr_weights: np.ndarray = None,
         _preloaded: dict = None, plot_dpi: int = None,
         progress_callback=None):
     """
@@ -274,10 +277,12 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
 
     Parameters
     ----------
-    input_dir       : str | Path  Directory containing new 9-mer PDB files.
-    artifacts_dir : str | Path  Training artifacts directory.
-    output_dir    : str | Path  Root directory for all outputs.
-    blosum_scheme : str         One of 'standard', 'tcr', 'sasa', 'hse', 'all'.
+    input_dir       : str | Path    Directory containing new 9-mer PDB files.
+    artifacts_dir   : str | Path    Training artifacts directory.
+    output_dir      : str | Path    Root directory for all outputs.
+    blosum_scheme   : str           One of 'standard', 'tcr', 'sasa', 'hse', 'physchem', 'all'.
+    tcr_weights     : (9,) float32  Per-position weights for TCR scheme.
+                                    Defaults to TCR_FACING_WEIGHTS if None.
     """
     def _progress(frac: float, msg: str):
         if progress_callback is not None:
@@ -290,10 +295,15 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
             f"Choose from: {', '.join(BLOSUM_SCHEMES)}"
         )
 
+    _tcr_weights = TCR_FACING_WEIGHTS if tcr_weights is None else np.asarray(tcr_weights, dtype=np.float32)
+    if _tcr_weights.shape != (9,):
+        raise ValueError(f"tcr_weights must have exactly 9 elements, got {_tcr_weights.shape}")
+
     run_standard = blosum_scheme in ("standard", "all")
     run_tcr      = blosum_scheme in ("tcr",      "all")
     run_sasa     = blosum_scheme in ("sasa",     "all")
     run_hse      = blosum_scheme in ("hse",      "all")
+    run_physchem = blosum_scheme in ("physchem", "all")
 
     print(f"[ScopeTCR] BLOSUM scheme: {blosum_scheme}")
     artifacts = Path(artifacts_dir)
@@ -478,7 +488,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                 _progress(0.66, "Scoring with TCR-facing weighted BLOSUM…")
                 df_tcr = df_all.copy()
                 df_tcr["blosum_tcr_weighted"] = blosum_score_position_specific_batch(
-                    seq, train_seqs_idx[idxs], TCR_FACING_WEIGHTS
+                    seq, train_seqs_idx[idxs], _tcr_weights
                 )
 
                 _run_pareto_pipeline(
@@ -551,6 +561,42 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                     score_col="blosum_hse_weighted", floor=blosum_floor,
                     output_subdir="candidates_pareto_hse_weighted",
                     pareto_key="pareto_front_hse_gated",
+                    plot_dpi=plot_dpi,
+                )
+
+            # ==============================================================
+            # 5. Physicochemical (Atchley factor) scoring, SASA-weighted
+            # ==============================================================
+            if run_physchem:
+                _progress(0.87, "Scoring with Atchley physicochemical factors (SASA-weighted)…")
+                # Reuse SASA weights computed above; fall back to uniform if SASA
+                # was not run (e.g. scheme == 'physchem' only).
+                try:
+                    _sasa_abs = compute_peptide_sasa(structure, residues)
+                except Exception as e:
+                    print(f"  ⚠ SASA failed for physchem weights ({e}) — uniform weights")
+                    _sasa_abs = np.full(9, np.nan, dtype=np.float32)
+                _sasa_rel = compute_relative_sasa(_sasa_abs, seq)
+                physchem_w = sasa_to_blosum_weights(_sasa_rel)
+
+                df_physchem = df_all.copy()
+                df_physchem["physchem_score"] = physicochemical_score_batch(
+                    seq, train_seqs_idx[idxs], physchem_w
+                )
+
+                physchem_dir = out_root / "candidates_pareto_physchem"
+                physchem_dir.mkdir(parents=True, exist_ok=True)
+                json.dump({
+                    "query_sequence": seq, "structure_id": sid,
+                    "sasa_relative": [float(v) if not np.isnan(v) else None for v in _sasa_rel],
+                    "derived_weights": physchem_w.tolist(),
+                }, open(physchem_dir / f"{sid}_physchem_weights.json", "w"), indent=2)
+
+                _run_pareto_pipeline(
+                    df_physchem, seq, sid, out_root, known_xr,
+                    score_col="physchem_score", floor=blosum_floor,
+                    output_subdir="candidates_pareto_physchem",
+                    pareto_key="pareto_front_physchem_gated",
                     plot_dpi=plot_dpi,
                 )
 
@@ -654,23 +700,44 @@ def main():
         help=BLOSUM_SCHEME_HELP,
     )
     ap.add_argument("--blosum_thresh",      type=float, default=20.0, metavar="FLOAT",
-                    help="Min BLOSUM score for Likely_TP region (default: 20.0)")
+                    help="Min BLOSUM score for High_Priority_Mimic region (default: 20.0)")
     ap.add_argument("--blosum_floor",       type=float, default=15.0, metavar="FLOAT",
                     help="Min BLOSUM score to enter Pareto gate (default: 15.0)")
     ap.add_argument("--angular_thresh",     type=float, default=0.25, metavar="FLOAT",
-                    help="Angular distance cutoff for Likely_TP region (default: 0.25)")
+                    help="Angular distance cutoff for High_Priority_Mimic region (default: 0.25)")
     ap.add_argument("--angular_borderline", type=float, default=0.30, metavar="FLOAT",
-                    help="Angular distance upper bound for Borderline_TP (default: 0.30)")
+                    help="Angular distance upper bound for Moderate_Priority_Mimic (default: 0.30)")
+    ap.add_argument(
+        "--tcr_weights",
+        default=None,
+        metavar="W1,W2,...,W9",
+        help=(
+            "Comma-separated per-position weights (9 values) for the TCR scoring scheme. "
+            "P2 and P9 are anchor positions and are typically set to 0. "
+            "Default: 0.0,0.0,0.4,2.0,2.0,2.0,1.5,0.8,0.0"
+        ),
+    )
     ap.add_argument("--download_artifacts", action="store_true",
                     help="Force re-download of artifacts even if they exist")
     args = ap.parse_args()
+
+    tcr_weights = None
+    if args.tcr_weights is not None:
+        try:
+            parsed = [float(x) for x in args.tcr_weights.split(",")]
+        except ValueError:
+            ap.error("--tcr_weights must be 9 comma-separated floats, e.g. 0,0,0.4,2,2,2,1.5,0.8,0")
+        if len(parsed) != 9:
+            ap.error(f"--tcr_weights expects exactly 9 values, got {len(parsed)}")
+        tcr_weights = np.array(parsed, dtype=np.float32)
 
     artifacts_dir = get_artifacts(
         artifacts_dir=args.artifacts,
         force_download=args.download_artifacts,
     )
     run(input_dir=args.input_dir, artifacts_dir=artifacts_dir,
-        output_dir=args.output_dir, blosum_scheme=args.blosum)
+        output_dir=args.output_dir, blosum_scheme=args.blosum,
+        tcr_weights=tcr_weights)
 
 
 if __name__ == "__main__":

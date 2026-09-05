@@ -181,21 +181,21 @@ with st.sidebar:
 _PARSER = PDB.PDBParser(QUIET=True)
 
 REGION_LABELS = [
-    "Likely_True_Positive",
-    "Borderline_True_Positive",
-    "False_Positive_by_BLOSUM",
-    "Plausible_False_Negative",
-    "Unlikely_False_Negative",
-    "Likely_True_Negative",
+    "High_Priority_Mimic",
+    "Moderate_Priority_Mimic",
+    "Seq_Similar_Structure_Divergent",
+    "Structure_Similar_Seq_Divergent",
+    "Structure_Similar_Chemically_Weak",
+    "Low_Priority_Candidate",
 ]
 
 REGION_COLOUR_LABELS = {
-    "Likely_True_Positive":      "Likely True Positive (Green)",
-    "Borderline_True_Positive":  "Borderline True Positive (Purple)",
-    "False_Positive_by_BLOSUM":  "False Positive by BLOSUM (Orange)",
-    "Plausible_False_Negative":  "Plausible False Negative (Blue)",
-    "Unlikely_False_Negative":   "Unlikely False Negative (Red)",
-    "Likely_True_Negative":      "Likely True Negative (Grey)",
+    "High_Priority_Mimic":               "High Priority Mimic (Green)",
+    "Moderate_Priority_Mimic":           "Moderate Priority Mimic (Purple)",
+    "Seq_Similar_Structure_Divergent":   "Seq Similar / Structure Divergent (Orange)",
+    "Structure_Similar_Seq_Divergent":   "Structure Similar / Sequence Divergent (Blue)",
+    "Structure_Similar_Chemically_Weak": "Structure Similar, Chemically Weak (Red)",
+    "Low_Priority_Candidate":            "Low Priority Candidate (Grey)",
 }
 
 SCHEME_SUBDIRS = {

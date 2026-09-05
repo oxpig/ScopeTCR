@@ -110,9 +110,84 @@ def blosum_score_position_specific_batch(
     return (raw * weights[np.newaxis, :]).sum(axis=1)
 
 # TCR-facing position weights (P1-P9; anchors zeroed)
+# Default based on general HLA-A*02:01 TCR contact literature.
+# Users can override these via --tcr_weights in the CLI.
 TCR_FACING_WEIGHTS = np.array(
     [0.0, 0.0, 0.4, 2.0, 2.0, 2.0, 1.5, 0.8, 0.0], dtype=np.float32
 )
+
+
+# ============================================================
+# Atchley physicochemical factors
+# ============================================================
+# Five principal components of 494 physicochemical AA properties.
+# Source: Atchley et al. (2005) PNAS 102(18):6395-6400.
+# F1: polarity / charge; F2: secondary structure propensity;
+# F3: molecular volume; F4: codon diversity; F5: electrostatic charge.
+_ATCHLEY_RAW = {
+    "A": (-0.591, -1.302, -0.733,  1.570, -0.146),
+    "C": (-1.343,  0.465, -0.862, -1.020, -0.255),
+    "D": ( 1.050,  0.302, -3.656, -0.259, -1.771),
+    "E": ( 1.357, -1.453,  1.477,  0.113, -0.837),
+    "F": (-1.006, -0.590,  1.891, -0.397,  0.412),
+    "G": (-0.384,  1.652,  1.330,  1.045,  2.064),
+    "H": ( 0.336, -0.417, -1.673, -1.474, -0.078),
+    "I": (-1.239, -0.547,  2.131,  0.393,  0.816),
+    "K": ( 1.831, -0.561,  0.533, -0.277,  1.648),
+    "L": (-1.019, -0.987, -1.505,  1.266, -0.912),
+    "M": (-0.663, -1.524,  2.219, -1.005,  1.212),
+    "N": ( 0.945,  0.828,  1.299, -0.169,  0.933),
+    "P": ( 0.189,  2.081, -1.628,  0.421, -1.392),
+    "Q": ( 0.931, -0.179, -3.005, -0.503, -1.853),
+    "R": ( 1.538, -0.055,  1.502,  0.440,  2.897),
+    "S": (-0.228,  1.399, -4.760,  0.670, -2.647),
+    "T": (-0.032,  0.326,  2.213,  0.908,  1.313),
+    "V": (-1.337, -0.279, -0.544,  1.242, -1.262),
+    "W": (-0.595,  0.009,  0.672, -2.128, -0.184),
+    "Y": ( 0.260,  0.830,  3.097, -0.838,  1.512),
+}
+
+# (26, 5) float32 — indexed by uppercase ASCII offset; unknowns → zeros
+ATCHLEY_MATRIX = np.zeros((26, 5), dtype=np.float32)
+for _aa, _fac in _ATCHLEY_RAW.items():
+    ATCHLEY_MATRIX[ord(_aa) - _ORD_A] = _fac
+
+# (26, 26) float32 — precomputed pairwise Euclidean distances in Atchley space
+_diff = ATCHLEY_MATRIX[:, None, :] - ATCHLEY_MATRIX[None, :, :]   # (26,26,5)
+ATCHLEY_DIST_MATRIX = np.sqrt((_diff ** 2).sum(axis=-1)).astype(np.float32)
+
+# Scaling constants: map distance → score so that identical AAs score ~5
+# (close to median BLOSUM62 diagonal) and max-distance AAs score ~ -4.
+_ATCHLEY_MAX_DIST = float(ATCHLEY_DIST_MATRIX.max())
+ATCHLEY_SCORE_OFFSET = 5.0
+ATCHLEY_SCORE_SCALE  = 9.0 / max(_ATCHLEY_MAX_DIST, 1e-6)   # ~1.3
+
+
+def physicochemical_score_batch(
+    query_seq: str, train_idx: np.ndarray, weights: np.ndarray
+) -> np.ndarray:
+    """
+    Vectorised position-weighted physicochemical similarity score using
+    Atchley (2005) 5-factor representation.
+
+    Per-position score = ATCHLEY_SCORE_OFFSET - ATCHLEY_SCORE_SCALE * d(a, b),
+    where d is the Euclidean distance in 5-D Atchley space.
+    Identical residues score ~5; maximally different residues score ~ -4.
+
+    Parameters
+    ----------
+    query_seq  : str             9-mer query sequence.
+    train_idx  : (N, 9) int32    Pre-computed AA index array from seqs_to_idx().
+    weights    : (9,) float32    Per-position weights (same convention as BLOSUM schemes).
+
+    Returns
+    -------
+    (N,) float32 array of weighted physicochemical scores.
+    """
+    q_idx = np.frombuffer(query_seq.upper().encode("ascii"), dtype=np.uint8) - _ORD_A
+    dist  = ATCHLEY_DIST_MATRIX[q_idx, train_idx]                  # (N, 9)
+    raw   = ATCHLEY_SCORE_OFFSET - ATCHLEY_SCORE_SCALE * dist      # (N, 9)
+    return (raw * weights[np.newaxis, :]).sum(axis=1).astype(np.float32)
 
 # Max accessible surface area per AA (Tien et al. 2013, GXG tripeptide)
 MAX_ASA = {
@@ -543,16 +618,16 @@ def tolerance_binned_ranks(values, tol: float = 0.03):
 
 def classify_region(blosum: float, angular: float) -> str:
     if blosum >= REGION_BLOSUM_THRESH and angular <= REGION_ANGULAR_THRESH:
-        return "Likely_True_Positive"
+        return "High_Priority_Mimic"
     if blosum >= REGION_BLOSUM_THRESH and REGION_ANGULAR_THRESH < angular <= REGION_ANGULAR_BORDERLINE:
-        return "Borderline_True_Positive"
+        return "Moderate_Priority_Mimic"
     if blosum >= REGION_BLOSUM_THRESH and angular > REGION_ANGULAR_BORDERLINE:
-        return "False_Positive_by_BLOSUM"
+        return "Seq_Similar_Structure_Divergent"
     if REGION_BLOSUM_FLOOR <= blosum < REGION_BLOSUM_THRESH and angular <= REGION_ANGULAR_THRESH:
-        return "Plausible_False_Negative"
+        return "Structure_Similar_Seq_Divergent"
     if blosum < REGION_BLOSUM_FLOOR and angular <= REGION_ANGULAR_THRESH:
-        return "Unlikely_False_Negative"
-    return "Likely_True_Negative"
+        return "Structure_Similar_Chemically_Weak"
+    return "Low_Priority_Candidate"
 
 
 def best_angular_known(df, known_xr: list):
