@@ -84,21 +84,46 @@ with st.sidebar:
     st.subheader("BLOSUM Scoring Scheme")
     blosum_scheme = st.selectbox(
         "Scheme",
-        options=["All", "Standard", "TCR facing weighted", "SASA", "HSE"],
+        options=["All", "Standard", "TCR facing weighted", "SASA", "HSE", "Physchem"],
         index=0,
         help=(
             "**Standard** — uniform BLOSUM62\n\n"
             "**TCR facing weighted** — P4–P7 upweighted, anchor positions zeroed\n\n"
             "**SASA** — solvent-exposure weighted (needs full pMHC complex)\n\n"
             "**HSE** — half-sphere exposure weighted (needs full pMHC complex)\n\n"
-            "**All** — run all four schemes"
+            "**Physchem** *(experimental)* — Atchley 5-factor physicochemical similarity, "
+            "SASA-weighted (needs full pMHC complex)\n\n"
+            "**All** — run all five schemes"
         ),
     )
-    if blosum_scheme in ("SASA", "HSE", "All"):
+    if blosum_scheme in ("SASA", "HSE", "Physchem", "All"):
         st.info(
-            "SASA / HSE schemes work best with the full pMHC complex (all chains). "
+            "SASA / HSE / Physchem schemes work best with the full pMHC complex (all chains). "
             "Peptide-only PDBs will fall back to uniform weights.",
         )
+
+    # TCR per-position weights (only shown when TCR scheme is active)
+    _TCR_WEIGHT_DEFAULTS = "0.0,0.0,0.4,2.0,2.0,2.0,1.5,0.8,0.0"
+    tcr_weights_arr = None
+    if blosum_scheme in ("TCR facing weighted", "All"):
+        tcr_weights_raw = st.text_input(
+            "TCR per-position weights (P1–P9)",
+            value=_TCR_WEIGHT_DEFAULTS,
+            help=(
+                "Nine comma-separated weights for the TCR-facing scheme. "
+                "Anchor positions (P2, P9) should be 0. "
+                f"Default: {_TCR_WEIGHT_DEFAULTS}"
+            ),
+            key="tcr_weights_input",
+        )
+        try:
+            _parsed = [float(x) for x in tcr_weights_raw.split(",")]
+            if len(_parsed) != 9:
+                st.error("TCR weights must have exactly 9 comma-separated values.")
+            else:
+                tcr_weights_arr = np.array(_parsed, dtype=np.float32)
+        except ValueError:
+            st.error("TCR weights must be numbers, e.g. 0,0,0.4,2,2,2,1.5,0.8,0")
 
     _BLOSUM_DEFAULTS = {"blosum_thresh": 20.0, "blosum_floor": 15.0}
     _ANGULAR_DEFAULTS = {"angular_thresh": 0.25, "angular_borderline": 0.30}
@@ -203,6 +228,7 @@ SCHEME_SUBDIRS = {
     "TCR facing weighted": "candidates_pareto_tcr_weighted",
     "SASA":                "candidates_pareto_sasa_weighted",
     "HSE":                 "candidates_pareto_hse_weighted",
+    "Physchem":            "candidates_pareto_physchem",
 }
 
 # Maps display names (shown in UI) to internal names expected by scopetcr_run()
@@ -212,6 +238,7 @@ SCHEME_INTERNAL = {
     "TCR facing weighted": "tcr",
     "SASA":                "sasa",
     "HSE":                 "hse",
+    "Physchem":            "physchem",
 }
 
 
@@ -278,7 +305,7 @@ def _collect_results(out_root: Path, sid: str, scheme: str) -> dict:
 
     # Per-scheme plausibility plots + region CSVs
     schemes_to_collect = (
-        ["Standard", "TCR facing weighted", "SASA", "HSE"] if scheme == "All"
+        ["Standard", "TCR facing weighted", "SASA", "HSE", "Physchem"] if scheme == "All"
         else [scheme]
     )
     for s in schemes_to_collect:
@@ -387,6 +414,7 @@ if uploaded is not None:
                             blosum_floor=blosum_floor,
                             angular_thresh=angular_thresh,
                             angular_borderline=angular_borderline,
+                            tcr_weights=tcr_weights_arr,
                             _preloaded=preloaded,
                             plot_dpi=150,
                             progress_callback=_on_progress,
@@ -429,7 +457,7 @@ if uploaded is not None:
 
         # ── Plausibility plots ─────────────────────────────────────────────────
         scheme_keys = (
-            ["Standard", "TCR facing weighted", "SASA", "HSE"] if blosum_scheme == "All"
+            ["Standard", "TCR facing weighted", "SASA", "HSE", "Physchem"] if blosum_scheme == "All"
             else [blosum_scheme]
         )
         scheme_plot_keys = [s for s in scheme_keys if f"plausibility_{s}" in results["plots"]]
