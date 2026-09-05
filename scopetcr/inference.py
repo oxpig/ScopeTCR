@@ -578,32 +578,21 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                 )
 
             # ==============================================================
-            # 5. Physicochemical (Atchley factor) scoring, SASA-weighted
+            # 5. Physicochemical (Atchley factor) scoring — anchor-zeroed uniform
             # ==============================================================
             if run_physchem:
-                _progress(0.87, "Scoring with Atchley physicochemical factors (SASA-weighted)…")
-                # Reuse SASA weights computed above; fall back to uniform if SASA
-                # was not run (e.g. scheme == 'physchem' only).
-                try:
-                    _sasa_abs = compute_peptide_sasa(structure, residues)
-                except Exception as e:
-                    print(f"  ⚠ SASA failed for physchem weights ({e}) — uniform weights")
-                    _sasa_abs = np.full(9, np.nan, dtype=np.float32)
-                _sasa_rel = compute_relative_sasa(_sasa_abs, seq)
-                physchem_w = sasa_to_blosum_weights(_sasa_rel)
+                _progress(0.87, "Scoring with Atchley physicochemical factors…")
+                # Fixed weights: uniform across all positions except HLA anchors
+                # P2 and P9 (index 1, 8) zeroed — they are buried in the MHC groove
+                # and do not contact the TCR.
+                _PHYSCHEM_WEIGHTS = np.array(
+                    [1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0], dtype=np.float32
+                )
 
                 df_physchem = df_all.copy()
                 df_physchem["physchem_score"] = physicochemical_score_batch(
-                    seq, train_seqs_idx[idxs], physchem_w
+                    seq, train_seqs_idx[idxs], _PHYSCHEM_WEIGHTS
                 )
-
-                physchem_dir = out_root / "candidates_pareto_physchem"
-                physchem_dir.mkdir(parents=True, exist_ok=True)
-                json.dump({
-                    "query_sequence": seq, "structure_id": sid,
-                    "sasa_relative": [float(v) if not np.isnan(v) else None for v in _sasa_rel],
-                    "derived_weights": physchem_w.tolist(),
-                }, open(physchem_dir / f"{sid}_physchem_weights.json", "w"), indent=2)
 
                 _run_pareto_pipeline(
                     df_physchem, seq, sid, out_root, known_xr,

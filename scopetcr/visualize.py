@@ -351,7 +351,7 @@ def plot_mimic_prioritisation(
                    linewidths=1.5, zorder=25, label=f"Target: {query_seq}")
 
     blosum_label = (
-        "Physicochemical Score (Atchley, SASA-weighted)" if "physchem" in blosum_col.lower() else
+        "Physicochemical Score (Atchley 5-factor)"       if "physchem" in blosum_col.lower() else
         "BLOSUM62 (SASA-weighted)"                       if "sasa"     in blosum_col.lower() else
         "BLOSUM62 (TCR-weighted)"                        if "tcr"      in blosum_col.lower() else
         "BLOSUM62 Score"

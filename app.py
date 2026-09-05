@@ -128,15 +128,15 @@ with st.sidebar:
         "Run Physchem scoring (experimental)",
         value=False,
         help=(
-            "Atchley 5-factor physicochemical similarity, SASA-weighted. "
+            "Atchley 5-factor physicochemical similarity. "
             "Scores chemical distance in property space rather than evolutionary substitution rates. "
-            "Needs the full pMHC complex for SASA weighting."
+            "Anchor positions P2 and P9 are zeroed. No full complex needed."
         ),
     )
     if run_physchem:
         st.info(
-            "Physchem uses SASA-derived position weights and works best with "
-            "the full pMHC complex (all chains).",
+            "Physchem scores Atchley 5-factor physicochemical similarity across all positions "
+            "except the HLA anchors (P2, P9). No structure beyond the backbone is needed.",
         )
 
     # Build the set of internal scheme names to pass to scopetcr_run().
