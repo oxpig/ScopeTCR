@@ -264,18 +264,30 @@ def plot_mimic_prioritisation(
     known_xr: list = None,
     out_path: Path = None,
     dpi: int = None,
+    score_thresh: float = None,
+    score_floor: float = None,
+    y_lim: tuple = None,
+    score_normalise: float = None,
 ):
     if known_xr is None:
         known_xr = []
 
-    # Read thresholds dynamically so run-time overrides take effect
-    BT  = _utils.REGION_BLOSUM_THRESH
-    BF  = _utils.REGION_BLOSUM_FLOOR
+    BT  = _utils.REGION_BLOSUM_THRESH if score_thresh is None else score_thresh
+    BF  = _utils.REGION_BLOSUM_FLOOR  if score_floor  is None else score_floor
     AT  = _utils.REGION_ANGULAR_THRESH
     AB  = _utils.REGION_ANGULAR_BORDERLINE
 
     ang = df["angular_dist_to_query"].values
     bl  = df[blosum_col].values
+
+    # Optional normalisation: express scores as % of query self-score
+    if score_normalise is not None and score_normalise > 0:
+        bl  = bl  / score_normalise * 100.0
+        BT  = BT  / score_normalise * 100.0
+        BF  = BF  / score_normalise * 100.0
+        if y_lim is not None:
+            y_lim = (y_lim[0] / score_normalise * 100.0,
+                     y_lim[1] / score_normalise * 100.0)
 
     q1  = (bl >= BT) & (ang <= AT)
     qB  = (bl >= BT) & (ang >  AT) & (ang <= AB)
@@ -350,16 +362,18 @@ def plot_mimic_prioritisation(
                    s=300, marker="*", color="gold", edgecolors="black",
                    linewidths=1.5, zorder=25, label=f"Target: {query_seq}")
 
+    _norm_suffix = " (% of self-score)" if score_normalise is not None else ""
     blosum_label = (
-        "Physicochemical Score (Atchley 5-factor)"       if "physchem" in blosum_col.lower() else
-        "BLOSUM62 (SASA-weighted)"                       if "sasa"     in blosum_col.lower() else
-        "BLOSUM62 (TCR-weighted)"                        if "tcr"      in blosum_col.lower() else
-        "BLOSUM62 Score"
+        "Physicochemical Score (Atchley 5-factor)"                    if "physchem" in blosum_col.lower() else
+        f"BLOSUM62 (SASA-weighted){_norm_suffix}"                     if "sasa"     in blosum_col.lower() else
+        f"BLOSUM62 (TCR-weighted){_norm_suffix}"                      if "tcr"      in blosum_col.lower() else
+        f"BLOSUM62 Score{_norm_suffix}"
     )
 
-    ax.set_xlim(0, 0.8); ax.set_ylim(-20, 50)
+    _y_min, _y_max = y_lim if y_lim is not None else (-20, 50)
+    ax.set_xlim(0, 0.8); ax.set_ylim(_y_min, _y_max)
     ax.set_xticks(np.arange(0, 0.81, 0.1))
-    ax.set_yticks(np.arange(-20, 51, 10))
+    ax.set_yticks(np.arange(_y_min, _y_max + 1, 10))
     ax.set_xlabel("Angular Distance to Query", fontsize=16)
     ax.set_ylabel(blosum_label, fontsize=16)
     ax.legend(fontsize=15, loc="lower right", framealpha=0.95)

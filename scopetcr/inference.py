@@ -16,6 +16,7 @@ import pandas as pd
 from Bio import PDB
 
 from scopetcr.artifacts import get_artifacts, load_umap, version_banner
+import scopetcr.utils as utils
 from scopetcr.utils import (
     KNOWN_XR_MAP,
     TCR_FACING_WEIGHTS,
@@ -38,6 +39,7 @@ from scopetcr.utils import (
     MAX_ASA,
     pareto_layers,
     _phi_psi_9_positions,
+    query_self_score,
     _select_peptide_chain,
     sasa_to_blosum_weights,
     seqs_to_idx,
@@ -85,11 +87,14 @@ def _project_medoids(umap_model, medoids_phi, medoids_psi,
 
 
 def _save_region_csvs(df_pareto, query_seq, sid, out_root,
-                      known_xr, blosum_col, output_subdir, plot_dpi=None):
+                      known_xr, blosum_col, output_subdir, plot_dpi=None,
+                      score_thresh=None, score_floor=None, y_lim=None,
+                      self_score=None):
     """Write per-region CSVs and the mimic prioritisation scatter plot."""
     df = df_pareto.copy()
     df["region"] = df.apply(
-        lambda r: classify_region(r[blosum_col], r["angular_dist_to_query"]), axis=1
+        lambda r: classify_region(r[blosum_col], r["angular_dist_to_query"],
+                                  score_thresh=score_thresh, score_floor=score_floor), axis=1
     )
 
     keep = [c for c in [
@@ -113,7 +118,17 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
         blosum_col=blosum_col, known_xr=known_xr,
         out_path=plot_dir / f"mimic_prioritisation_{sid}.png",
         dpi=plot_dpi,
+        score_thresh=score_thresh, score_floor=score_floor, y_lim=y_lim,
     )
+    if self_score is not None and self_score > 0:
+        plot_mimic_prioritisation(
+            df=df, query_seq=query_seq, sid=sid,
+            blosum_col=blosum_col, known_xr=known_xr,
+            out_path=plot_dir / f"mimic_prioritisation_{sid}_normalised.png",
+            dpi=plot_dpi,
+            score_thresh=score_thresh, score_floor=score_floor, y_lim=y_lim,
+            score_normalise=self_score,
+        )
 
     # Console summary for known XR
     if known_xr:
@@ -124,8 +139,9 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
                 print(f"    {xr}: NOT FOUND")
                 continue
             best = rows.loc[rows["angular_dist_to_query"].idxmin()]
-            zone = classify_region(best[blosum_col], best["angular_dist_to_query"])
-            print(f"    {xr:12s}  BLOSUM={int(best[blosum_col]):3d}  "
+            zone = classify_region(best[blosum_col], best["angular_dist_to_query"],
+                                   score_thresh=score_thresh, score_floor=score_floor)
+            print(f"    {xr:12s}  score={best[blosum_col]:.2f}  "
                   f"ang={best['angular_dist_to_query']:.4f}  → {zone}")
 
     print(f"  ✓ Region CSVs  → {region_dir}")
@@ -134,7 +150,9 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
 
 
 def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
-                         score_col, floor, output_subdir, pareto_key, plot_dpi=None):
+                         score_col, floor, output_subdir, pareto_key, plot_dpi=None,
+                         score_thresh=None, score_floor=None, y_lim=None,
+                         self_score=None):
     """Generic Pareto ranking + region split for any scoring variant."""
     passes = df_all[score_col] >= floor
     df_pass = df_all[passes].copy()
@@ -156,7 +174,8 @@ def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
 
     combined = pd.concat([df_pass, df_fail], ignore_index=True)
     combined["region"] = combined.apply(
-        lambda r: classify_region(r[score_col], r["angular_dist_to_query"]), axis=1
+        lambda r: classify_region(r[score_col], r["angular_dist_to_query"],
+                                  score_thresh=score_thresh, score_floor=score_floor), axis=1
     )
     sorted_df = combined.sort_values(
         [pareto_key, score_col, "angular_dist_to_query", "cb_dist", "weight_overlap"],
@@ -176,7 +195,9 @@ def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
     print(f"    Passed gate: {passes.sum()} | High_Priority_Mimic: {n_tp} | Structure_Similar_Seq_Divergent: {n_fn}")
 
     _save_region_csvs(sorted_df, seq, sid, out_root, known_xr,
-                      score_col, f"{output_subdir}/region_split_with_plots", plot_dpi=plot_dpi)
+                      score_col, f"{output_subdir}/region_split_with_plots", plot_dpi=plot_dpi,
+                      score_thresh=score_thresh, score_floor=score_floor, y_lim=y_lim,
+                      self_score=self_score)
     return sorted_df
 
 
@@ -378,9 +399,10 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                 print(f"  ! No peptide chain found — skipping")
                 continue
 
-            phi, psi = _phi_psi_9_positions(residues)
-            seq      = _extract_9mer_sequence(residues)
-            _progress(0.20, f"Extracted sequence: {seq}")
+            phi, psi   = _phi_psi_9_positions(residues)
+            seq        = _extract_9mer_sequence(residues)
+            self_score = query_self_score(seq)
+            _progress(0.20, f"Extracted sequence: {seq}  self-score: {self_score}")
 
             # CB directions for new peptide
             n = len(residues)
@@ -489,7 +511,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                     score_col="blosum_score", floor=blosum_floor,
                     output_subdir="candidates_pareto_blosum",
                     pareto_key="pareto_front_gated",
-                    plot_dpi=plot_dpi,
+                    plot_dpi=plot_dpi, self_score=self_score,
                 )
             else:
                 df_bl = df_all.copy()   # still needed for zoomed UMAP below
@@ -509,7 +531,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                     score_col="blosum_tcr_weighted", floor=blosum_floor,
                     output_subdir="candidates_pareto_tcr_weighted",
                     pareto_key="pareto_front_tcr_gated",
-                    plot_dpi=plot_dpi,
+                    plot_dpi=plot_dpi, self_score=self_score,
                 )
 
             if run_sasa:
@@ -542,7 +564,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                     score_col="blosum_sasa_weighted", floor=blosum_floor,
                     output_subdir="candidates_pareto_sasa_weighted",
                     pareto_key="pareto_front_sasa_gated",
-                    plot_dpi=plot_dpi,
+                    plot_dpi=plot_dpi, self_score=self_score,
                 )
 
             if run_hse:
@@ -574,7 +596,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                     score_col="blosum_hse_weighted", floor=blosum_floor,
                     output_subdir="candidates_pareto_hse_weighted",
                     pareto_key="pareto_front_hse_gated",
-                    plot_dpi=plot_dpi,
+                    plot_dpi=plot_dpi, self_score=self_score,
                 )
 
             # ==============================================================
@@ -596,10 +618,15 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
 
                 _run_pareto_pipeline(
                     df_physchem, seq, sid, out_root, known_xr,
-                    score_col="physchem_score", floor=blosum_floor,
+                    score_col="physchem_score",
+                    floor=utils.REGION_PHYSCHEM_FLOOR,
                     output_subdir="candidates_pareto_physchem",
                     pareto_key="pareto_front_physchem_gated",
                     plot_dpi=plot_dpi,
+                    score_thresh=utils.REGION_PHYSCHEM_THRESH,
+                    score_floor=utils.REGION_PHYSCHEM_FLOOR,
+                    y_lim=(-30, 38),
+                    # physchem uses Atchley factors, not BLOSUM self-score — no normalisation
                 )
 
             # ==============================================================

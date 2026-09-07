@@ -322,6 +322,9 @@ def _collect_results(out_root: Path, sid: str, schemes: list) -> dict:
         plot_path = out_root / subdir / "region_split_with_plots" / "plots" / f"mimic_prioritisation_{sid}.png"
         if plot_path.exists():
             results["plots"][f"mimic_prioritisation_{s}"] = plot_path.read_bytes()
+        norm_path = out_root / subdir / "region_split_with_plots" / "plots" / f"mimic_prioritisation_{sid}_normalised.png"
+        if norm_path.exists():
+            results["plots"][f"mimic_prioritisation_{s}_normalised"] = norm_path.read_bytes()
 
         region_dir = out_root / subdir / "region_split_with_plots" / sid
         if region_dir.exists():
@@ -330,6 +333,11 @@ def _collect_results(out_root: Path, sid: str, schemes: list) -> dict:
                 csv_path = region_dir / f"{region}.csv"
                 if csv_path.exists():
                     results["csvs"][s][region] = csv_path.read_bytes()
+
+        # All candidates combined (pre-region-split, Pareto-ranked)
+        all_csv = out_root / subdir / f"{sid}_candidates.csv"
+        if all_csv.exists():
+            results["csvs"][f"{s}_all"] = all_csv.read_bytes()
 
     # Angular distance CSV
     ang_csv = out_root / "candidates_by_angular_distance" / f"{sid}_candidates.csv"
@@ -476,15 +484,46 @@ if uploaded is not None:
 
         if scheme_plot_keys:
             st.subheader("Mimic Prioritisation")
+
+            # Check if normalised plots exist for any scheme
+            has_normalised = any(
+                f"mimic_prioritisation_{s}_normalised" in results["plots"]
+                for s in scheme_plot_keys
+            )
+            if has_normalised:
+                score_display = st.radio(
+                    "Score display",
+                    options=["Raw score", "Normalised (% of self-score)"],
+                    horizontal=True,
+                    help=(
+                        "**Raw score**: sum of BLOSUM62 substitution scores across 9 positions.  \n"
+                        "**Normalised**: raw score expressed as a percentage of the query's self-score "
+                        "(i.e. score if compared to itself). Makes thresholds comparable across "
+                        "different query peptides."
+                    ),
+                )
+                use_normalised = score_display == "Normalised (% of self-score)"
+            else:
+                use_normalised = False
+
             for i in range(0, len(scheme_plot_keys), 2):
                 cols = st.columns(2)
                 for j, s in enumerate(scheme_plot_keys[i: i + 2]):
                     label = "Physicochemical (Physchem)" if s == "Physchem" else f"{s} — BLOSUM62"
-                    cols[j].image(
-                        results["plots"][f"mimic_prioritisation_{s}"],
-                        caption=label,
-                        use_container_width=True,
-                    )
+                    norm_key = f"mimic_prioritisation_{s}_normalised"
+                    raw_key  = f"mimic_prioritisation_{s}"
+                    if use_normalised and norm_key in results["plots"]:
+                        img_key = norm_key
+                        caption = f"{label} (normalised)"
+                    else:
+                        img_key = raw_key
+                        caption = label
+                    if img_key in results["plots"]:
+                        cols[j].image(
+                            results["plots"][img_key],
+                            caption=caption,
+                            use_container_width=True,
+                        )
 
         # ── CSV downloads ──────────────────────────────────────────────────────
         st.subheader("Download Results")
@@ -513,6 +552,19 @@ if uploaded is not None:
                 continue
             scheme_label = "PHYSICOCHEMICAL (PHYSCHEM)" if s == "Physchem" else f"{s.upper()} — BLOSUM62"
             st.markdown(f"**{scheme_label}:**")
+
+            # All candidates in one file
+            all_key = f"{s}_all"
+            if all_key in results.get("csvs", {}):
+                st.download_button(
+                    f"⬇ All candidates — {scheme_label} (Pareto-ranked, all regions)",
+                    data=results["csvs"][all_key],
+                    file_name=f"{display_sid}_{s}_all_candidates.csv",
+                    mime="text/csv",
+                    key=f"dl_{s}_all",
+                )
+
+            # Per-region downloads
             region_cols = st.columns(3)
             for idx, region in enumerate(REGION_LABELS):
                 if region in scheme_csvs:

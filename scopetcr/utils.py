@@ -228,10 +228,19 @@ REGION_ANGULAR_THRESH     = 0.25
 REGION_ANGULAR_BORDERLINE = 0.30
 REGION_BLOSUM_FLOOR       = 15
 
+# Physchem (Atchley) score thresholds — range is ~-28 to +35 (7 active positions × [-4, +5])
+REGION_PHYSCHEM_THRESH    = 20
+REGION_PHYSCHEM_FLOOR     = 10
+
 
 # ============================================================
 # BLOSUM scoring
 # ============================================================
+
+def query_self_score(query_seq: str) -> int:
+    """Sum of BLOSUM62 diagonal scores for each residue in query_seq (maximum possible raw score)."""
+    return sum(BLOSUM62.get((aa.upper(), aa.upper()), 0) for aa in query_seq)
+
 
 def blosum_score(seq1: str, seq2: str):
     """Standard (unweighted) BLOSUM62 score between two equal-length sequences."""
@@ -616,16 +625,19 @@ def tolerance_binned_ranks(values, tol: float = 0.03):
 # Region classification
 # ============================================================
 
-def classify_region(blosum: float, angular: float) -> str:
-    if blosum >= REGION_BLOSUM_THRESH and angular <= REGION_ANGULAR_THRESH:
+def classify_region(score: float, angular: float,
+                    score_thresh: float = None, score_floor: float = None) -> str:
+    st = REGION_BLOSUM_THRESH if score_thresh is None else score_thresh
+    sf = REGION_BLOSUM_FLOOR  if score_floor  is None else score_floor
+    if score >= st and angular <= REGION_ANGULAR_THRESH:
         return "High_Priority_Mimic"
-    if blosum >= REGION_BLOSUM_THRESH and REGION_ANGULAR_THRESH < angular <= REGION_ANGULAR_BORDERLINE:
+    if score >= st and REGION_ANGULAR_THRESH < angular <= REGION_ANGULAR_BORDERLINE:
         return "Moderate_Priority_Mimic"
-    if blosum >= REGION_BLOSUM_THRESH and angular > REGION_ANGULAR_BORDERLINE:
+    if score >= st and angular > REGION_ANGULAR_BORDERLINE:
         return "Seq_Similar_Structure_Divergent"
-    if REGION_BLOSUM_FLOOR <= blosum < REGION_BLOSUM_THRESH and angular <= REGION_ANGULAR_THRESH:
+    if sf <= score < st and angular <= REGION_ANGULAR_THRESH:
         return "Structure_Similar_Seq_Divergent"
-    if blosum < REGION_BLOSUM_FLOOR and angular <= REGION_ANGULAR_THRESH:
+    if score < sf and angular <= REGION_ANGULAR_THRESH:
         return "Structure_Similar_Chemically_Weak"
     return "Low_Priority_Candidate"
 
