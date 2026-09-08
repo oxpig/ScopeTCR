@@ -281,13 +281,16 @@ def plot_mimic_prioritisation(
     bl  = df[blosum_col].values
 
     # Optional normalisation: express scores as % of query self-score
-    if score_normalise is not None and score_normalise > 0:
-        bl  = bl  / score_normalise * 100.0
-        BT  = BT  / score_normalise * 100.0
-        BF  = BF  / score_normalise * 100.0
+    _norm = score_normalise if (score_normalise is not None and score_normalise > 0) else None
+    if _norm is not None:
+        bl  = bl  / _norm * 100.0
+        BT  = BT  / _norm * 100.0
+        BF  = BF  / _norm * 100.0
         if y_lim is not None:
-            y_lim = (y_lim[0] / score_normalise * 100.0,
-                     y_lim[1] / score_normalise * 100.0)
+            y_lim = (y_lim[0] / _norm * 100.0,
+                     y_lim[1] / _norm * 100.0)
+        else:
+            y_lim = (-45, 110)  # sensible default for normalised axis
 
     q1  = (bl >= BT) & (ang <= AT)
     qB  = (bl >= BT) & (ang >  AT) & (ang <= AB)
@@ -317,12 +320,14 @@ def plot_mimic_prioritisation(
     ax.scatter(ang[q1],  bl[q1],  s=65,  alpha=0.85, color="#2ca02c", edgecolors="black", linewidths=0.5, zorder=6,
                label=f"High Priority Mimic (n={q1.sum()})")
 
-    # Shaded zones
-    ax.fill_between([0, AT],  BT, 50,   color="#2ca02c", alpha=0.05, zorder=0)
-    ax.fill_between([AT, AB], BT, 50,   color="#9467bd", alpha=0.04, zorder=0)
-    ax.fill_between([AB, 0.8], BT, 50,  color="#ff7f0e", alpha=0.04, zorder=0)
-    ax.fill_between([0, AT],  BF, BT,   color="#1f77b4", alpha=0.06, zorder=0)
-    ax.fill_between([0, AT], -20, BF,   color="#e07070", alpha=0.06, zorder=0)
+    # Shaded zones (use dynamic y limits so they scale with normalisation)
+    _y_top = (y_lim[1] if y_lim is not None else 50)
+    _y_bot = (y_lim[0] if y_lim is not None else -20)
+    ax.fill_between([0, AT],   BT, _y_top, color="#2ca02c", alpha=0.05, zorder=0)
+    ax.fill_between([AT, AB],  BT, _y_top, color="#9467bd", alpha=0.04, zorder=0)
+    ax.fill_between([AB, 0.8], BT, _y_top, color="#ff7f0e", alpha=0.04, zorder=0)
+    ax.fill_between([0, AT],   BF, BT,     color="#1f77b4", alpha=0.06, zorder=0)
+    ax.fill_between([0, AT],   _y_bot, BF, color="#e07070", alpha=0.06, zorder=0)
 
     # Threshold lines
     ax.axhline(BT, color="black",    ls="--", lw=1.5, alpha=0.4)
@@ -330,24 +335,27 @@ def plot_mimic_prioritisation(
     ax.axvline(AB, color="#9467bd",  ls=":",  lw=2.0, alpha=0.75,
                label=f"Moderate Priority Mimic boundary ({AB})")
     ax.axhline(BF, color="#e07070",  ls=":",  lw=2,   alpha=0.6,
-               label=f"Sequence score floor ({BF})")
+               label=f"Sequence score floor ({BF:.1f})")
 
     # Known XR overlay
+    def _norm_y(val):
+        return val / _norm * 100.0 if _norm is not None else val
+
     if known_xr:
         all_k = df[df["train_sequence"].isin(known_xr)]
         if not all_k.empty:
-            ax.scatter(all_k["angular_dist_to_query"], all_k[blosum_col],
+            ax.scatter(all_k["angular_dist_to_query"], all_k[blosum_col].map(_norm_y),
                        s=120, marker="D", facecolors="none", edgecolors="#d62728",
                        linewidths=1.2, alpha=0.25, zorder=10)
 
         best_k = best_angular_known(df, known_xr)
         if not best_k.empty:
-            ax.scatter(best_k["angular_dist_to_query"], best_k[blosum_col],
+            ax.scatter(best_k["angular_dist_to_query"], best_k[blosum_col].map(_norm_y),
                        s=220, marker="D", facecolors="none", edgecolors="#d62728",
                        linewidths=2.5, zorder=15, label="Known XR (best angular)")
             for _, r in best_k.iterrows():
                 ax.annotate(r["train_sequence"],
-                            xy=(r["angular_dist_to_query"], r[blosum_col]),
+                            xy=(r["angular_dist_to_query"], _norm_y(r[blosum_col])),
                             xytext=(8, 8), textcoords="offset points",
                             fontsize=8, fontweight="bold", color="black",
                             arrowprops=dict(arrowstyle="-", color="black", lw=0.8),
@@ -358,7 +366,7 @@ def plot_mimic_prioritisation(
     tr = df[df["train_sequence"] == query_seq]
     if not tr.empty:
         bt = tr.loc[tr["angular_dist_to_query"].idxmin()]
-        ax.scatter(bt["angular_dist_to_query"], bt[blosum_col],
+        ax.scatter(bt["angular_dist_to_query"], _norm_y(bt[blosum_col]),
                    s=300, marker="*", color="gold", edgecolors="black",
                    linewidths=1.5, zorder=25, label=f"Target: {query_seq}")
 
@@ -371,7 +379,8 @@ def plot_mimic_prioritisation(
     )
 
     _y_min, _y_max = y_lim if y_lim is not None else (-20, 50)
-    ax.set_xlim(0, 0.8); ax.set_ylim(_y_min, _y_max)
+    ax.set_xlim(0, 0.8)
+    ax.set_ylim(_y_min, _y_max)
     ax.set_xticks(np.arange(0, 0.81, 0.1))
     ax.set_yticks(np.arange(_y_min, _y_max + 1, 10))
     ax.set_xlabel("Angular Distance to Query", fontsize=16)
