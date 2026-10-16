@@ -267,6 +267,7 @@ def plot_mimic_prioritisation(
     score_thresh: float = None,
     score_floor: float = None,
     y_lim: tuple = None,
+    x_lim: tuple = None,
     score_normalise: float = None,
 ):
     if known_xr is None:
@@ -307,7 +308,16 @@ def plot_mimic_prioritisation(
 
     fig, ax = plt.subplots(figsize=(13, 10))
 
-    ax.scatter(ang[q4],  bl[q4],  s=28,  alpha=0.20, color="#bfbfbf", edgecolors="none", zorder=1,
+    # Low Priority is deliberately faint on peptidome screens, where it is tens
+    # of thousands of points. On a small hand-picked candidate set every point
+    # matters, so scale it up rather than rendering an apparently empty plot.
+    _sparse = len(ang) < 500
+    ax.scatter(ang[q4],  bl[q4],
+               s=55 if _sparse else 28,
+               alpha=0.65 if _sparse else 0.20,
+               color="#bfbfbf",
+               edgecolors="white" if _sparse else "none",
+               linewidths=0.4 if _sparse else 0.0, zorder=1,
                label=f"Low Priority Candidate (n={q4.sum()})")
     ax.scatter(ang[qB],  bl[qB],  s=55,  alpha=0.70, color="#9467bd", edgecolors="white", linewidths=0.4, zorder=2,
                label=f"Moderate Priority Mimic (n={qB.sum()})")
@@ -323,9 +333,10 @@ def plot_mimic_prioritisation(
     # Shaded zones (use dynamic y limits so they scale with normalisation)
     _y_top = (y_lim[1] if y_lim is not None else 50)
     _y_bot = (y_lim[0] if y_lim is not None else -20)
-    ax.fill_between([0, AT],   BT, _y_top, color="#2ca02c", alpha=0.05, zorder=0)
-    ax.fill_between([AT, AB],  BT, _y_top, color="#9467bd", alpha=0.04, zorder=0)
-    ax.fill_between([AB, 0.8], BT, _y_top, color="#ff7f0e", alpha=0.04, zorder=0)
+    _x_right = (x_lim[1] if x_lim is not None else 0.8)
+    ax.fill_between([0, AT],        BT, _y_top, color="#2ca02c", alpha=0.05, zorder=0)
+    ax.fill_between([AT, AB],       BT, _y_top, color="#9467bd", alpha=0.04, zorder=0)
+    ax.fill_between([AB, _x_right], BT, _y_top, color="#ff7f0e", alpha=0.04, zorder=0)
     ax.fill_between([0, AT],   BF, BT,     color="#1f77b4", alpha=0.06, zorder=0)
     ax.fill_between([0, AT],   _y_bot, BF, color="#e07070", alpha=0.06, zorder=0)
 
@@ -379,13 +390,16 @@ def plot_mimic_prioritisation(
     )
 
     _y_min, _y_max = y_lim if y_lim is not None else (-20, 50)
-    ax.set_xlim(0, 0.8)
+    _x_min, _x_max = x_lim if x_lim is not None else (0, 0.8)
+    ax.set_xlim(_x_min, _x_max)
     ax.set_ylim(_y_min, _y_max)
-    ax.set_xticks(np.arange(0, 0.81, 0.1))
+    ax.set_xticks(np.arange(0, _x_max + 1e-9, 0.1))
     ax.set_yticks(np.arange(_y_min, _y_max + 1, 10))
     ax.set_xlabel("Angular Distance to Query", fontsize=16)
     ax.set_ylabel(blosum_label, fontsize=16)
-    ax.legend(fontsize=15, loc="lower right", framealpha=0.95)
+    # On a sparse candidate set the fixed lower-right legend can sit directly on
+    # top of the points; let matplotlib choose a location that avoids the data.
+    ax.legend(fontsize=15, loc="best" if _sparse else "lower right", framealpha=0.95)
     ax.grid(False)
     for sp in ax.spines.values():
         sp.set_linewidth(2)

@@ -89,7 +89,7 @@ def _project_medoids(umap_model, medoids_phi, medoids_psi,
 def _save_region_csvs(df_pareto, query_seq, sid, out_root,
                       known_xr, blosum_col, output_subdir, plot_dpi=None,
                       score_thresh=None, score_floor=None, y_lim=None,
-                      self_score=None):
+                      self_score=None, x_lim=None):
     """Write per-region CSVs and the mimic prioritisation scatter plot."""
     df = df_pareto.copy()
     df["region"] = df.apply(
@@ -119,6 +119,7 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
         out_path=plot_dir / f"mimic_prioritisation_{sid}.png",
         dpi=plot_dpi,
         score_thresh=score_thresh, score_floor=score_floor, y_lim=y_lim,
+        x_lim=x_lim,
     )
     if self_score is not None and self_score > 0:
         plot_mimic_prioritisation(
@@ -127,7 +128,7 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
             out_path=plot_dir / f"mimic_prioritisation_{sid}_normalised.png",
             dpi=plot_dpi,
             score_thresh=score_thresh, score_floor=score_floor, y_lim=y_lim,
-            score_normalise=self_score,
+            x_lim=x_lim, score_normalise=self_score,
         )
 
     # Console summary for known XR
@@ -152,7 +153,7 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
 def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
                          score_col, floor, output_subdir, pareto_key, plot_dpi=None,
                          score_thresh=None, score_floor=None, y_lim=None,
-                         self_score=None):
+                         self_score=None, x_lim=None):
     """Generic Pareto ranking + region split for any scoring variant."""
     passes = df_all[score_col] >= floor
     df_pass = df_all[passes].copy()
@@ -197,7 +198,7 @@ def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
     _save_region_csvs(sorted_df, seq, sid, out_root, known_xr,
                       score_col, f"{output_subdir}/region_split_with_plots", plot_dpi=plot_dpi,
                       score_thresh=score_thresh, score_floor=score_floor, y_lim=y_lim,
-                      self_score=self_score)
+                      self_score=self_score, x_lim=x_lim)
     return sorted_df
 
 
