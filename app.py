@@ -23,6 +23,7 @@ import numpy as np
 import scopetcr.utils as _utils
 from scopetcr.artifacts import get_artifacts
 from scopetcr.inference import run as scopetcr_run, load_artifacts as _load_artifacts
+from scopetcr.score_custom import score_custom
 from scopetcr.utils import _select_peptide_chain, _extract_9mer_sequence
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -254,6 +255,125 @@ SCHEME_SUBDIRS = {
 }
 
 
+def _render_results(fallback_sid: str, default_schemes: list):
+    """Render plots, downloads and log from st.session_state. Shared by both modes."""
+    results = st.session_state.get("results", {})
+    log     = st.session_state.get("log", "")
+    display_sid = st.session_state.get("sid", fallback_sid)
+
+    if not results:
+        st.warning("No results to display.")
+        st.stop()
+
+    st.markdown("---")
+    st.header("Results")
+
+    # ── UMAP plots (peptidome screen only) ─────────────────────────────────
+    if any(k in results["plots"] for k in ("umap_overview.png", "umap_publication.png")):
+        st.subheader("UMAP Cluster Assignment")
+        umap_cols = st.columns(2)
+        if "umap_overview.png" in results["plots"]:
+            umap_cols[0].image(results["plots"]["umap_overview.png"],
+                               caption="UMAP Overview", use_container_width=True)
+        if "umap_publication.png" in results["plots"]:
+            umap_cols[1].image(results["plots"]["umap_publication.png"],
+                               caption="UMAP Publication", use_container_width=True)
+
+    # ── Mimic prioritisation plots ─────────────────────────────────────────
+    scheme_keys = st.session_state.get("display_schemes", default_schemes)
+    scheme_plot_keys = [s for s in scheme_keys if f"mimic_prioritisation_{s}" in results["plots"]]
+
+    if scheme_plot_keys:
+        st.subheader("Mimic Prioritisation")
+
+        has_normalised = any(
+            f"mimic_prioritisation_{s}_normalised" in results["plots"]
+            for s in scheme_plot_keys
+        )
+        if has_normalised:
+            score_display = st.radio(
+                "Score display",
+                options=["Raw score", "Normalised (% of self-score)"],
+                horizontal=True,
+                help=(
+                    "**Raw score**: sum of BLOSUM62 substitution scores across 9 positions.  \n"
+                    "**Normalised**: raw score expressed as a percentage of the query's self-score "
+                    "(i.e. score if compared to itself). Makes thresholds comparable across "
+                    "different query peptides."
+                ),
+            )
+            use_normalised = score_display == "Normalised (% of self-score)"
+        else:
+            use_normalised = False
+
+        for i in range(0, len(scheme_plot_keys), 2):
+            cols = st.columns(2)
+            for j, s in enumerate(scheme_plot_keys[i: i + 2]):
+                label = "Physicochemical (Physchem)" if s == "Physchem" else f"{s} — BLOSUM62"
+                norm_key = f"mimic_prioritisation_{s}_normalised"
+                raw_key  = f"mimic_prioritisation_{s}"
+                if use_normalised and norm_key in results["plots"]:
+                    img_key, caption = norm_key, f"{label} (normalised)"
+                else:
+                    img_key, caption = raw_key, label
+                if img_key in results["plots"]:
+                    cols[j].image(results["plots"][img_key], caption=caption,
+                                  use_container_width=True)
+
+    # ── CSV downloads ──────────────────────────────────────────────────────
+    st.subheader("Download Results")
+
+    if results.get("assignments"):
+        st.download_button(
+            "⬇ Download cluster assignments (new_assignments.csv)",
+            data=results["assignments"],
+            file_name=f"{display_sid}_assignments.csv",
+            mime="text/csv",
+        )
+
+    if "angular" in results.get("csvs", {}):
+        st.download_button(
+            "⬇ Download candidates by angular distance",
+            data=results["csvs"]["angular"],
+            file_name=f"{display_sid}_by_angular_distance.csv",
+            mime="text/csv",
+        )
+
+    for s in scheme_keys:
+        if s not in results.get("csvs", {}):
+            continue
+        scheme_csvs = results["csvs"][s]
+        if not scheme_csvs:
+            continue
+        scheme_label = "PHYSICOCHEMICAL (PHYSCHEM)" if s == "Physchem" else f"{s.upper()} — BLOSUM62"
+        st.markdown(f"**{scheme_label}:**")
+
+        all_key = f"{s}_all"
+        if all_key in results.get("csvs", {}):
+            st.download_button(
+                f"⬇ All candidates — {scheme_label} (Pareto-ranked, all regions)",
+                data=results["csvs"][all_key],
+                file_name=f"{display_sid}_{s}_all_candidates.csv",
+                mime="text/csv",
+                key=f"dl_{s}_all",
+            )
+
+        region_cols = st.columns(3)
+        for idx, region in enumerate(REGION_LABELS):
+            if region in scheme_csvs:
+                region_cols[idx % 3].download_button(
+                    f"⬇ {REGION_COLOUR_LABELS[region]}",
+                    data=scheme_csvs[region],
+                    file_name=f"{display_sid}_{s}_{region}.csv",
+                    mime="text/csv",
+                    key=f"dl_{s}_{region}",
+                )
+
+    if log:
+        with st.expander("Run log"):
+            st.code(log, language=None)
+
+
 def _validate_pdb(pdb_bytes: bytes) -> tuple[bool, str, str]:
     """
     Parse PDB bytes and check for a valid 9-mer peptide chain.
@@ -359,14 +479,35 @@ def _collect_results(out_root: Path, sid: str, schemes: list) -> dict:
 st.title("ScopeTCR")
 st.markdown(
     "**Structural Clusterer of Peptide Epitopes for T Cell Receptor Cross-reactivity Screening.**  \n"
-    "Upload a 9-mer peptide–MHC PDB, configure parameters in the sidebar, and run the analysis."
+    "Configure parameters in the sidebar, then choose a mode below."
 )
+
+MODE_SCREEN = "Screen the peptidome"
+MODE_CUSTOM = "Score my own candidates"
+
+mode = st.radio(
+    "Mode",
+    options=[MODE_SCREEN, MODE_CUSTOM],
+    horizontal=True,
+    help=(
+        f"**{MODE_SCREEN}** — upload one target pMHC PDB and screen the full "
+        "HLA-A*02:01 peptidome for structurally similar candidates.\n\n"
+        f"**{MODE_CUSTOM}** — upload a target plus your own candidate structures "
+        "and score only those against the target. Needs no training artifacts."
+    ),
+)
+
+# Any mode switch invalidates the previous run's results
+if st.session_state.get("last_mode") != mode:
+    for _k in ("results", "log", "sid", "display_schemes", "last_file_id"):
+        st.session_state.pop(_k, None)
+    st.session_state["last_mode"] = mode
 
 uploaded = st.file_uploader(
     "Upload PDB file",
     type=["pdb"],
     help="Must contain a 9-mer peptide in an HLA-A*02:01 pMHC complex.",
-)
+) if mode == MODE_SCREEN else None
 
 # Clear previous results as soon as the uploaded file changes
 current_file_id = uploaded.file_id if uploaded is not None else None
@@ -457,126 +598,125 @@ if uploaded is not None:
                 shutil.rmtree(tmpdir, ignore_errors=True)
 
         # ── Display results ────────────────────────────────────────────────────
-        results = st.session_state.get("results", {})
-        log     = st.session_state.get("log", "")
-        display_sid = st.session_state.get("sid", sid)
+        _render_results(sid, list(seq_schemes) + (["Physchem"] if run_physchem else []))
 
-        if not results:
-            st.warning("No results to display.")
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Mode: score user-supplied candidate structures
+# ──────────────────────────────────────────────────────────────────────────────
+
+if mode == MODE_CUSTOM:
+    st.caption(
+        "Scores only the structures you upload, so no peptidome retrieval and no "
+        "training artifacts are needed. Every candidate needs its own crystal or "
+        "predicted structure."
+    )
+
+    target_file = st.file_uploader(
+        "Target PDB",
+        type=["pdb"],
+        key="custom_target",
+        help="The reference 9-mer pMHC everything is scored against.",
+    )
+    candidate_files = st.file_uploader(
+        "Candidate PDBs",
+        type=["pdb"],
+        accept_multiple_files=True,
+        key="custom_candidates",
+        help="One PDB per candidate peptide. Each must contain a 9-mer peptide chain.",
+    )
+
+    # Invalidate cached results when either selection changes
+    _custom_id = (
+        (target_file.file_id if target_file else None),
+        tuple(f.file_id for f in (candidate_files or [])),
+    )
+    if st.session_state.get("last_custom_id") != _custom_id:
+        for _k in ("results", "log", "sid", "display_schemes"):
+            st.session_state.pop(_k, None)
+        st.session_state["last_custom_id"] = _custom_id
+
+    if target_file is not None and candidate_files:
+        target_bytes = target_file.read()
+        sid = Path(target_file.name).stem
+
+        ok, seq, err = _validate_pdb(target_bytes)
+        if not ok:
+            st.error(f"**Invalid target PDB:** {err}")
             st.stop()
+        st.success(f"Target 9-mer detected. sequence: **{seq}**  ·  "
+                   f"{len(candidate_files)} candidate structure(s) uploaded")
 
-        st.markdown("---")
-        st.header("Results")
+        include_target = st.checkbox(
+            "Plot the target as a self-comparison point",
+            value=True,
+            help="Adds the target at angular distance 0 with its own self-score, "
+                 "drawn as the star. It is also written into the region CSVs.",
+        )
 
-        # ── UMAP plots ─────────────────────────────────────────────────────────
-        st.subheader("UMAP Cluster Assignment")
-        umap_cols = st.columns(2)
-        if "umap_overview.png" in results["plots"]:
-            umap_cols[0].image(results["plots"]["umap_overview.png"], caption="UMAP Overview", use_container_width=True)
-        if "umap_publication.png" in results["plots"]:
-            umap_cols[1].image(results["plots"]["umap_publication.png"], caption="UMAP Publication", use_container_width=True)
+        thresholds_valid = blosum_floor <= blosum_thresh and angular_thresh <= angular_borderline
+        schemes_valid = bool(seq_schemes) or run_physchem
+        run_btn = st.button("Score candidates", type="primary", use_container_width=True,
+                            disabled=not (thresholds_valid and schemes_valid))
 
-        # ── Mimic prioritisation plots ─────────────────────────────────────────
-        scheme_keys = st.session_state.get("display_schemes",
-                                           list(seq_schemes) + (["Physchem"] if run_physchem else []))
+        if run_btn or "results" in st.session_state:
+            if run_btn:
+                st.session_state.pop("results", None)
+                st.session_state.pop("log", None)
 
-        scheme_plot_keys = [s for s in scheme_keys if f"mimic_prioritisation_{s}" in results["plots"]]
+                tmpdir = tempfile.mkdtemp(prefix="scopetcr_custom_")
+                try:
+                    target_dir = Path(tmpdir) / "target"
+                    cand_dir   = Path(tmpdir) / "candidates"
+                    output_dir = Path(tmpdir) / "output"
+                    target_dir.mkdir()
+                    cand_dir.mkdir()
 
-        if scheme_plot_keys:
-            st.subheader("Mimic Prioritisation")
+                    target_path = target_dir / target_file.name
+                    target_path.write_bytes(target_bytes)
+                    for f in candidate_files:
+                        (cand_dir / f.name).write_bytes(f.read())
 
-            # Check if normalised plots exist for any scheme
-            has_normalised = any(
-                f"mimic_prioritisation_{s}_normalised" in results["plots"]
-                for s in scheme_plot_keys
-            )
-            if has_normalised:
-                score_display = st.radio(
-                    "Score display",
-                    options=["Raw score", "Normalised (% of self-score)"],
-                    horizontal=True,
-                    help=(
-                        "**Raw score**: sum of BLOSUM62 substitution scores across 9 positions.  \n"
-                        "**Normalised**: raw score expressed as a percentage of the query's self-score "
-                        "(i.e. score if compared to itself). Makes thresholds comparable across "
-                        "different query peptides."
-                    ),
-                )
-                use_normalised = score_display == "Normalised (% of self-score)"
-            else:
-                use_normalised = False
+                    _patch_thresholds(blosum_thresh, blosum_floor, angular_thresh, angular_borderline)
 
-            for i in range(0, len(scheme_plot_keys), 2):
-                cols = st.columns(2)
-                for j, s in enumerate(scheme_plot_keys[i: i + 2]):
-                    label = "Physicochemical (Physchem)" if s == "Physchem" else f"{s} — BLOSUM62"
-                    norm_key = f"mimic_prioritisation_{s}_normalised"
-                    raw_key  = f"mimic_prioritisation_{s}"
-                    if use_normalised and norm_key in results["plots"]:
-                        img_key = norm_key
-                        caption = f"{label} (normalised)"
-                    else:
-                        img_key = raw_key
-                        caption = label
-                    if img_key in results["plots"]:
-                        cols[j].image(
-                            results["plots"][img_key],
-                            caption=caption,
-                            use_container_width=True,
-                        )
+                    log_buf = io.StringIO()
+                    try:
+                        progress_bar = st.progress(0, text="Starting…")
+                        status_text  = st.empty()
 
-        # ── CSV downloads ──────────────────────────────────────────────────────
-        st.subheader("Download Results")
+                        def _on_progress(frac: float, msg: str):
+                            progress_bar.progress(frac, text=f"{int(frac * 100)}% — {msg}")
+                            status_text.caption(msg)
 
-        if results.get("assignments"):
-            st.download_button(
-                "⬇ Download cluster assignments (new_assignments.csv)",
-                data=results["assignments"],
-                file_name=f"{display_sid}_assignments.csv",
-                mime="text/csv",
-            )
+                        with redirect_stdout(log_buf):
+                            score_custom(
+                                target_pdb=str(target_path),
+                                candidate_paths=[str(cand_dir)],
+                                output_dir=str(output_dir),
+                                blosum_scheme=blosum_scheme_internal,
+                                include_target=include_target,
+                                score_thresh=blosum_thresh,
+                                score_floor=blosum_floor,
+                                tcr_weights=tcr_weights_arr,
+                                plot_dpi=150,
+                                progress_cb=_on_progress,
+                            )
 
-        if "angular" in results.get("csvs", {}):
-            st.download_button(
-                "⬇ Download candidates by angular distance",
-                data=results["csvs"]["angular"],
-                file_name=f"{display_sid}_by_angular_distance.csv",
-                mime="text/csv",
-            )
+                        progress_bar.empty()
+                        status_text.empty()
+                        _display_schemes = list(seq_schemes) + (["Physchem"] if run_physchem else [])
+                        st.session_state["results"] = _collect_results(output_dir, sid, _display_schemes)
+                        st.session_state["display_schemes"] = _display_schemes
+                        st.session_state["log"] = log_buf.getvalue()
+                        st.session_state["sid"] = sid
+                    except Exception as exc:
+                        _restore_thresholds()
+                        shutil.rmtree(tmpdir, ignore_errors=True)
+                        st.error(f"**ScopeTCR error:** {exc}")
+                        st.stop()
 
-        for s in scheme_keys:
-            if s not in results.get("csvs", {}):
-                continue
-            scheme_csvs = results["csvs"][s]
-            if not scheme_csvs:
-                continue
-            scheme_label = "PHYSICOCHEMICAL (PHYSCHEM)" if s == "Physchem" else f"{s.upper()} — BLOSUM62"
-            st.markdown(f"**{scheme_label}:**")
+                finally:
+                    _restore_thresholds()
+                    shutil.rmtree(tmpdir, ignore_errors=True)
 
-            # All candidates in one file
-            all_key = f"{s}_all"
-            if all_key in results.get("csvs", {}):
-                st.download_button(
-                    f"⬇ All candidates — {scheme_label} (Pareto-ranked, all regions)",
-                    data=results["csvs"][all_key],
-                    file_name=f"{display_sid}_{s}_all_candidates.csv",
-                    mime="text/csv",
-                    key=f"dl_{s}_all",
-                )
-
-            # Per-region downloads
-            region_cols = st.columns(3)
-            for idx, region in enumerate(REGION_LABELS):
-                if region in scheme_csvs:
-                    region_cols[idx % 3].download_button(
-                        f"⬇ {REGION_COLOUR_LABELS[region]}",
-                        data=scheme_csvs[region],
-                        file_name=f"{display_sid}_{s}_{region}.csv",
-                        mime="text/csv",
-                        key=f"dl_{s}_{region}",
-                    )
-
-        # ── Log ────────────────────────────────────────────────────────────────
-        if log:
-            with st.expander("Run log"):
-                st.code(log, language=None)
+            _render_results(sid, list(seq_schemes) + (["Physchem"] if run_physchem else []))
