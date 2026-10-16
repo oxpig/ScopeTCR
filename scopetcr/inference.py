@@ -29,13 +29,11 @@ from scopetcr.utils import (
     build_36d_features,
     _cb_dir_in_local_frame,
     classify_region,
-    compute_peptide_hse,
     compute_peptide_sasa,
     compute_relative_sasa,
     cosine_similarity,
     _extract_9mer_sequence,
     get_cluster_color,
-    hse_to_blosum_weights,
     MAX_ASA,
     pareto_layers,
     _phi_psi_9_positions,
@@ -54,20 +52,19 @@ ANG_TOL        = 1e-3   # angular tolerance for Pareto tie-breaking
 T_BASIN        = 0.45   # backbone-similarity basin radius (for candidate selection)
 MIN_CLUSTERS   = 5
 MAX_CLUSTERS   = 15
-BLOSUM_FLOOR   = 15     # gate for standard / TCR / SASA / HSE / physchem Pareto
+BLOSUM_FLOOR   = 15     # gate for standard / TCR / SASA / physchem Pareto
 
 # Valid scoring scheme names (used in CLI --blosum flag)
-BLOSUM_SCHEMES = ("standard", "tcr", "sasa", "hse", "physchem", "all")
-_BLOSUM_INDIVIDUAL = frozenset(("standard", "tcr", "sasa", "hse", "physchem"))
+BLOSUM_SCHEMES = ("standard", "tcr", "sasa", "physchem", "all")
+_BLOSUM_INDIVIDUAL = frozenset(("standard", "tcr", "sasa", "physchem"))
 BLOSUM_SCHEME_HELP = (
     "Which scoring scheme to use for candidate ranking. "
     "Choices: "
     "'standard'  — uniform BLOSUM62; "
     "'tcr'       — TCR-facing position weights (P4-P6 upweighted, anchors zeroed); "
     "'sasa'      — per-structure SASA-relative weights (exposed positions upweighted); "
-    "'hse'       — half-sphere exposure weights (low HSE-up = exposed = upweighted); "
     "'physchem'  — Atchley (2005) 5-factor physicochemical similarity, SASA-weighted; "
-    "'all'       — run all five schemes. "
+    "'all'       — run all four schemes. "
     "Default: all"
 )
 
@@ -302,7 +299,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     input_dir       : str | Path    Directory containing new 9-mer PDB files.
     artifacts_dir   : str | Path    Training artifacts directory.
     output_dir      : str | Path    Root directory for all outputs.
-    blosum_scheme   : str | set     One of 'standard', 'tcr', 'sasa', 'hse', 'physchem', 'all',
+    blosum_scheme   : str | set     One of 'standard', 'tcr', 'sasa', 'physchem', 'all',
                                     or a set/list of individual scheme names to run selectively.
     tcr_weights     : (9,) float32  Per-position weights for TCR scheme.
                                     Defaults to TCR_FACING_WEIGHTS if None.
@@ -342,7 +339,6 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     run_standard = "standard" in _schemes
     run_tcr      = "tcr"      in _schemes
     run_sasa     = "sasa"     in _schemes
-    run_hse      = "hse"      in _schemes
     run_physchem = "physchem" in _schemes
 
     print(f"[ScopeTCR] Schemes: {', '.join(sorted(_schemes))}")
@@ -486,7 +482,6 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
             df_bl   = None
             df_tcr  = None
             df_sasa = None
-            df_hse  = None
 
             # ==============================================================
             # 1. Angular-distance sorted
@@ -537,7 +532,8 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                     score_col="blosum_tcr_weighted", floor=blosum_floor,
                     output_subdir="candidates_pareto_tcr_weighted",
                     pareto_key="pareto_front_tcr_gated",
-                    plot_dpi=plot_dpi, self_score=self_score,
+                    plot_dpi=plot_dpi,
+                    self_score=query_self_score(seq, _tcr_weights),
                 )
 
             if run_sasa:
@@ -570,39 +566,8 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                     score_col="blosum_sasa_weighted", floor=blosum_floor,
                     output_subdir="candidates_pareto_sasa_weighted",
                     pareto_key="pareto_front_sasa_gated",
-                    plot_dpi=plot_dpi, self_score=self_score,
-                )
-
-            if run_hse:
-                _progress(0.82, "Scoring with HSE-weighted BLOSUM…")
-                try:
-                    hse_up, hse_down = compute_peptide_hse(structure, residues)
-                except Exception as e:
-                    print(f"  ⚠ HSE failed ({e}) — uniform weights")
-                    hse_up   = np.full(9, np.nan, dtype=np.float32)
-                    hse_down = np.full(9, np.nan, dtype=np.float32)
-
-                hse_w = hse_to_blosum_weights(hse_up)
-
-                df_hse = df_all.copy()
-                df_hse["blosum_hse_weighted"] = blosum_score_position_specific_batch(
-                    seq, train_seqs_idx[idxs], hse_w
-                )
-
-                hse_dir = out_root / "candidates_pareto_hse_weighted"
-                hse_dir.mkdir(parents=True, exist_ok=True)
-                json.dump({
-                    "query_sequence": seq, "structure_id": sid,
-                    "hse_up": [float(v) if not np.isnan(v) else None for v in hse_up],
-                    "derived_weights": hse_w.tolist(),
-                }, open(hse_dir / f"{sid}_hse_weights.json", "w"), indent=2)
-
-                _run_pareto_pipeline(
-                    df_hse, seq, sid, out_root, known_xr,
-                    score_col="blosum_hse_weighted", floor=blosum_floor,
-                    output_subdir="candidates_pareto_hse_weighted",
-                    pareto_key="pareto_front_hse_gated",
-                    plot_dpi=plot_dpi, self_score=self_score,
+                    plot_dpi=plot_dpi,
+                    self_score=query_self_score(seq, sasa_w),
                 )
 
             # ==============================================================

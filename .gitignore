@@ -1,3 +1,14 @@
+# Python
 __pycache__/
 *.pyc
 *.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Generated at runtime by load_umap(); ~130MB, regenerates on demand
+artifacts/umap_refitted.pkl
+
+# Local tooling
+.claude/
+.DS_Store

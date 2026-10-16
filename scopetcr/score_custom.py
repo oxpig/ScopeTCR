@@ -28,10 +28,8 @@ from scopetcr.utils import (
     blosum_score_position_specific_batch,
     physicochemical_score_batch,
     _cb_dir_in_local_frame,
-    compute_peptide_hse,
     compute_peptide_sasa,
     compute_relative_sasa,
-    hse_to_blosum_weights,
     _extract_9mer_sequence,
     _phi_psi_9_positions,
     query_self_score,
@@ -179,9 +177,6 @@ def _scheme_weights(target, scheme, tcr_weights=None):
     if scheme == "sasa":
         sasa_abs = compute_peptide_sasa(target["structure"], target["residues"])
         return sasa_to_blosum_weights(compute_relative_sasa(sasa_abs, target["seq"]))
-    if scheme == "hse":
-        hse_up, _ = compute_peptide_hse(target["structure"], target["residues"])
-        return hse_to_blosum_weights(hse_up)
     return None
 
 
@@ -189,7 +184,6 @@ _SCHEME_SPEC = {
     "standard": ("blosum_score",          "candidates_pareto_blosum",          "pareto_front_gated"),
     "tcr":      ("blosum_tcr_weighted",   "candidates_pareto_tcr_weighted",    "pareto_front_tcr_gated"),
     "sasa":     ("blosum_sasa_weighted",  "candidates_pareto_sasa_weighted",   "pareto_front_sasa_gated"),
-    "hse":      ("blosum_hse_weighted",   "candidates_pareto_hse_weighted",    "pareto_front_hse_gated"),
     "physchem": ("physchem_score",        "candidates_pareto_physchem",        "pareto_front_physchem_gated"),
 }
 
@@ -208,7 +202,7 @@ def score_custom(target_pdb, candidate_paths, output_dir,
     candidate_paths : list of PDB files and/or directories of PDBs.
     output_dir      : directory for CSVs and plots.
     blosum_scheme   : one of BLOSUM_SCHEMES ('standard', 'tcr', 'sasa',
-                      'hse', 'physchem', 'all'), or an iterable of them.
+                      'physchem', 'all'), or an iterable of them.
     known_xr        : sequences to ring as known cross-reactive peptides.
 
     The target is always scored against itself and drawn as the star.
@@ -287,15 +281,22 @@ def score_custom(target_pdb, candidate_paths, output_dir,
         _progress(0.40 + 0.55 * i / len(schemes), f"Scoring scheme: {scheme}")
 
         df = df_base.copy()
+        # scheme_self_score is the denominator for the normalised plot, so it
+        # must use the same weighting as the candidate scores.
         if scheme == "standard":
             df[score_col] = blosum_score_batch(target["seq"], cand_idx)
+            scheme_self_score = self_score
         elif scheme == "physchem":
             df[score_col] = physicochemical_score_batch(
                 target["seq"], cand_idx, _scheme_weights(target, scheme))
+            # Atchley factors are not a BLOSUM62 self-score, so no normalised
+            # plot is produced, matching inference.run().
+            scheme_self_score = None
         else:
+            w = _scheme_weights(target, scheme, tcr_weights)
             df[score_col] = blosum_score_position_specific_batch(
-                target["seq"], cand_idx,
-                _scheme_weights(target, scheme, tcr_weights))
+                target["seq"], cand_idx, w)
+            scheme_self_score = query_self_score(target["seq"], w)
 
         floor = (utils.REGION_PHYSCHEM_FLOOR if scheme == "physchem"
                  else (BLOSUM_FLOOR if score_floor is None else score_floor))
@@ -305,7 +306,7 @@ def score_custom(target_pdb, candidate_paths, output_dir,
             score_col=score_col, floor=floor,
             output_subdir=subdir, pareto_key=pareto_key,
             plot_dpi=plot_dpi, score_thresh=score_thresh,
-            score_floor=score_floor, self_score=self_score, x_lim=x_lim,
+            score_floor=score_floor, self_score=scheme_self_score, x_lim=x_lim,
         )
 
     _progress(1.0, "Done")

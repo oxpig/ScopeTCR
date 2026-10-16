@@ -31,7 +31,7 @@ from scopetcr.utils import (
     pareto_layers,
     tolerance_binned_ranks,
     sasa_to_blosum_weights,
-    hse_to_blosum_weights,
+    query_self_score,
     TCR_FACING_WEIGHTS,
 )
 
@@ -63,11 +63,52 @@ def test_position_specific_zeros():
 
 
 def test_position_specific_tcr_weights():
+    """
+    The TCR scheme zeroes the anchors but upweights P4-P6 by 2x, so a weighted
+    score is NOT bounded by the uniform one. What must hold is that the score
+    equals the weighted sum of the per-position BLOSUM62 contributions, and
+    that the zeroed anchor positions contribute nothing.
+    """
     seq = "SLSKILDTV"
-    score_uniform, _, _ = blosum_score(seq, seq)
-    score_tcr, _, _     = blosum_score_position_specific(seq, seq, TCR_FACING_WEIGHTS)
-    # Self-score with some zero weights must be ≤ uniform self-score
-    assert score_tcr <= score_uniform
+    score_tcr, _, _ = blosum_score_position_specific(seq, seq, TCR_FACING_WEIGHTS)
+
+    expected = sum(
+        BLOSUM62[(a, a)] * float(w) for a, w in zip(seq, TCR_FACING_WEIGHTS)
+    )
+    assert score_tcr == pytest.approx(expected, abs=1e-4)
+
+    # Anchors P2 and P9 are zero-weighted, so mutating them changes nothing.
+    mutated = "S" + "A" + seq[2:8] + "A"
+    score_mut, _, _ = blosum_score_position_specific(mutated, seq, TCR_FACING_WEIGHTS)
+    score_ref, _, _ = blosum_score_position_specific(seq, seq, TCR_FACING_WEIGHTS)
+    assert score_mut == pytest.approx(score_ref, abs=1e-4)
+
+
+def test_self_score_matches_scheme_weights():
+    """
+    query_self_score must use the same weights as the scheme that produced the
+    candidate scores, otherwise a perfect self-match does not normalise to 100%.
+    """
+    seq = "SLSKILDTV"
+
+    # Unweighted self-score is the plain BLOSUM62 diagonal sum.
+    assert query_self_score(seq) == sum(BLOSUM62[(a, a)] for a in seq)
+
+    # Weighted self-score must equal the scheme's own score of seq against itself.
+    weighted_self = query_self_score(seq, TCR_FACING_WEIGHTS)
+    scored_self, _, _ = blosum_score_position_specific(seq, seq, TCR_FACING_WEIGHTS)
+    assert weighted_self == pytest.approx(scored_self, abs=1e-4)
+
+    # So a perfect self-match normalises to exactly 100%.
+    assert scored_self / weighted_self == pytest.approx(1.0, abs=1e-6)
+
+    # Guard the regression directly: the unweighted denominator is wrong here.
+    assert weighted_self != query_self_score(seq)
+
+
+def test_self_score_rejects_bad_weight_length():
+    with pytest.raises(ValueError):
+        query_self_score("SLSKILDTV", np.ones(5, dtype=np.float32))
 
 
 # ------------------------------------------------------------------ #
@@ -196,7 +237,7 @@ def test_tolerance_ranks_distinct():
 
 
 # ------------------------------------------------------------------ #
-# SASA / HSE weight derivation
+# SASA weight derivation
 # ------------------------------------------------------------------ #
 
 def test_sasa_weights_anchors_zero():
@@ -210,16 +251,6 @@ def test_sasa_weights_buried_baseline():
     sasa_rel = np.full(9, 0.0, dtype=np.float32)  # fully buried
     w = sasa_to_blosum_weights(sasa_rel, w_baseline=1.0, force_zero_anchors=False)
     assert (w == 1.0).all()
-
-
-def test_hse_weights_anchors_zero():
-    hse_up = np.full(9, 5.0, dtype=np.float32)  # all low → all exposed
-    w = hse_to_blosum_weights(hse_up, exposed_threshold=13, force_zero_anchors=True)
-    assert w[1] == 0.0
-    assert w[8] == 0.0
-    # All non-anchor positions should be upweighted
-    for i in [0, 2, 3, 4, 5, 6, 7]:
-        assert w[i] == 2.0
 
 
 def test_custom_thresholds_applied():

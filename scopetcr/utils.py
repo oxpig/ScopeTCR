@@ -1,7 +1,7 @@
 """
 scopetcr/utils.py
 -----------------
-Pure computation helpers: geometry, BLOSUM scoring, SASA/HSE weighting,
+Pure computation helpers: geometry, BLOSUM scoring, SASA weighting,
 Pareto ranking, region classification, and miscellaneous utilities.
 Nothing in this file does I/O or plotting.
 """
@@ -236,9 +236,23 @@ REGION_PHYSCHEM_FLOOR     = 10
 # BLOSUM scoring
 # ============================================================
 
-def query_self_score(query_seq: str) -> int:
-    """Sum of BLOSUM62 diagonal scores for each residue in query_seq (maximum possible raw score)."""
-    return sum(BLOSUM62.get((aa.upper(), aa.upper()), 0) for aa in query_seq)
+def query_self_score(query_seq: str, weights=None):
+    """
+    Score of query_seq against itself, i.e. the maximum attainable score.
+
+    With ``weights`` given, each position's BLOSUM62 diagonal is scaled by the
+    corresponding weight, matching whichever position-specific scheme produced
+    the candidate scores. Passing the unweighted self-score as the denominator
+    for a weighted scheme makes a perfect self-match normalise to something
+    other than 100%, so always pass the scheme's own weights.
+    """
+    diag = [BLOSUM62.get((aa.upper(), aa.upper()), 0) for aa in query_seq]
+    if weights is None:
+        return sum(diag)
+    w = np.asarray(weights, dtype=np.float32)
+    if w.shape != (len(diag),):
+        raise ValueError(f"weights must have {len(diag)} elements, got {w.shape}")
+    return float(np.dot(np.asarray(diag, dtype=np.float32), w))
 
 
 def blosum_score(seq1: str, seq2: str):
@@ -507,53 +521,6 @@ def sasa_to_blosum_weights(
     weights = np.where(
         np.isnan(sasa_rel), w_baseline,
         np.where(sasa_rel >= exposed_threshold, w_exposed, w_baseline)
-    ).astype(np.float32)
-    if force_zero_anchors and len(weights) >= 9:
-        weights[1] = 0.0
-        weights[8] = 0.0
-    return weights
-
-
-# ============================================================
-# HSE helpers
-# ============================================================
-
-def compute_peptide_hse(structure, peptide_residues, target_len: int = 9):
-    """HSE-up and HSE-down per position, computed on the full pMHC complex."""
-    from Bio.PDB.HSExposure import HSExposureCB
-    HSExposureCB(structure[0], radius=13)
-
-    n = len(peptide_residues)
-    if n >= target_len:
-        start = (n - target_len) // 2
-        window = peptide_residues[start: start + target_len]
-    else:
-        pad = (target_len - n) // 2
-        window = [None] * pad + peptide_residues + [None] * (target_len - n - pad)
-
-    hse_up   = np.full(target_len, np.nan, dtype=np.float32)
-    hse_down = np.full(target_len, np.nan, dtype=np.float32)
-    for i, r in enumerate(window):
-        if r is None:
-            continue
-        if "EXP_HSE_B_U" in r.xtra:
-            hse_up[i]   = float(r.xtra["EXP_HSE_B_U"])
-        if "EXP_HSE_B_D" in r.xtra:
-            hse_down[i] = float(r.xtra["EXP_HSE_B_D"])
-    return hse_up, hse_down
-
-
-def hse_to_blosum_weights(
-    hse_up: np.ndarray,
-    exposed_threshold: int = 13,
-    w_exposed: float = 2.0,
-    w_baseline: float = 1.0,
-    force_zero_anchors: bool = True,
-) -> np.ndarray:
-    """Low HSE-up = exposed (inverted relative to SASA logic)."""
-    weights = np.where(
-        np.isnan(hse_up), w_baseline,
-        np.where(hse_up <= exposed_threshold, w_exposed, w_baseline)
     ).astype(np.float32)
     if force_zero_anchors and len(weights) >= 9:
         weights[1] = 0.0
