@@ -490,9 +490,9 @@ mode = st.radio(
     options=[MODE_SCREEN, MODE_CUSTOM],
     horizontal=True,
     help=(
-        f"**{MODE_SCREEN}** — upload one target pMHC PDB and screen the full "
+        f"**{MODE_SCREEN}**: upload one target pMHC PDB and screen the full "
         "HLA-A*02:01 peptidome for structurally similar candidates.\n\n"
-        f"**{MODE_CUSTOM}** — upload a target plus your own candidate structures "
+        f"**{MODE_CUSTOM}**: upload a target plus your own candidate structures "
         "and score only those against the target. Needs no training artifacts."
     ),
 )
