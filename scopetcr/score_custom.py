@@ -130,27 +130,27 @@ def collect_pdbs(paths):
 # Scoring
 # ============================================================
 
-def build_candidate_table(target, candidates, include_target: bool = True):
+def build_candidate_table(target, candidates):
     """
     Build the dataframe the Pareto/region machinery expects.
+
+    The target is always included as a self-comparison row (angular distance 0,
+    its own self-score) so it is drawn as the star on the plot.
 
     Column names mirror the peptidome screen (train_structure / train_sequence)
     so the existing ranking, region-split and plotting code can be reused
     unchanged.
     """
-    rows = []
-
-    if include_target:
-        sim, denom = _cb_similarity(target, target)
-        rows.append({
-            "train_structure":       target["id"],
-            "train_sequence":        target["seq"],
-            "angular_dist_to_query": 0.0,
-            "cb_sim":                sim,
-            "cb_dist":               1.0 - sim,
-            "weight_overlap":        denom,
-            "is_target":             True,
-        })
+    sim, denom = _cb_similarity(target, target)
+    rows = [{
+        "train_structure":       target["id"],
+        "train_sequence":        target["seq"],
+        "angular_dist_to_query": 0.0,
+        "cb_sim":                sim,
+        "cb_dist":               1.0 - sim,
+        "weight_overlap":        denom,
+        "is_target":             True,
+    }]
 
     for cand in candidates:
         sim, denom = _cb_similarity(target, cand)
@@ -196,9 +196,8 @@ _SCHEME_SPEC = {
 
 def score_custom(target_pdb, candidate_paths, output_dir,
                  blosum_scheme="all",
-                 include_target: bool = True,
                  known_xr=None, plot_dpi=None,
-                 score_thresh=None, score_floor=None,
+                 score_thresh=None, score_floor=None, angular_thresh=None,
                  tcr_weights=None, progress_cb=None) -> dict:
     """
     Score user-supplied candidate structures against a target structure.
@@ -209,10 +208,10 @@ def score_custom(target_pdb, candidate_paths, output_dir,
     candidate_paths : list of PDB files and/or directories of PDBs.
     output_dir      : directory for CSVs and plots.
     blosum_scheme   : one of BLOSUM_SCHEMES ('standard', 'tcr', 'sasa',
-                      'hse', 'physchem', 'all').
-    include_target  : add the target as a self-comparison row (angular 0,
-                      self-score) so it is drawn as the star on the plot.
+                      'hse', 'physchem', 'all'), or an iterable of them.
     known_xr        : sequences to ring as known cross-reactive peptides.
+
+    The target is always scored against itself and drawn as the star.
     """
     def _progress(frac, msg):
         if progress_cb:
@@ -235,6 +234,14 @@ def score_custom(target_pdb, candidate_paths, output_dir,
             raise ValueError(
                 f"Unknown scheme(s): {', '.join(sorted(invalid))}. "
                 f"Choose from: {', '.join(sorted(_BLOSUM_INDIVIDUAL))}")
+
+    # classify_region and the plotter read the module-level region boundaries.
+    if score_thresh is not None:
+        utils.REGION_BLOSUM_THRESH = score_thresh
+    if score_floor is not None:
+        utils.REGION_BLOSUM_FLOOR = score_floor
+    if angular_thresh is not None:
+        utils.REGION_ANGULAR_THRESH = angular_thresh
 
     out_root = Path(output_dir)
     out_root.mkdir(parents=True, exist_ok=True)
@@ -262,13 +269,15 @@ def score_custom(target_pdb, candidate_paths, output_dir,
         raise ValueError("No candidate structures could be parsed")
 
     _progress(0.35, "Computing angular distances and CB similarity")
-    df_base   = build_candidate_table(target, candidates, include_target)
+    df_base   = build_candidate_table(target, candidates)
     cand_idx  = seqs_to_idx(df_base["train_sequence"].tolist())
 
     # User candidates are not basin-filtered, so they can sit well beyond the
     # 0.8 default used for peptidome screens. Widen the axis to fit them.
+    # The left edge is padded below zero so the target star does not sit on
+    # the y-axis.
     _ang_max = float(df_base["angular_dist_to_query"].max())
-    x_lim    = (0.0, max(0.8, np.ceil(_ang_max * 10 + 1) / 10))
+    x_lim    = (-0.02, max(0.8, np.ceil(_ang_max * 10 + 1) / 10))
     print(f"  Scored {len(df_base)} structures "
           f"({len(skipped)} skipped, {len(df_base.train_sequence.unique())} unique sequences)")
 
@@ -303,7 +312,7 @@ def score_custom(target_pdb, candidate_paths, output_dir,
     return {
         "target_sequence": target["seq"],
         "self_score":      self_score,
-        "n_candidates":    len(df_base) - (1 if include_target else 0),
+        "n_candidates":    len(df_base) - 1,   # excludes the target self-row
         "skipped":         skipped,
         "results":         results,
     }
@@ -330,12 +339,13 @@ def main():
                     help="Scoring scheme. Default: all")
     ap.add_argument("--known_xr", nargs="*", default=None, metavar="SEQ",
                     help="Known cross-reactive sequences to highlight.")
-    ap.add_argument("--no_target_point", action="store_true",
-                    help="Do not plot the target as a self-comparison point.")
     ap.add_argument("--score_thresh", type=float, default=None, metavar="FLOAT",
-                    help="High Priority Mimic sequence-score threshold.")
+                    help="Min sequence score for the High_Priority region (default: 20).")
     ap.add_argument("--score_floor", type=float, default=None, metavar="FLOAT",
-                    help="Sequence-score floor for Pareto entry.")
+                    help="Sequence-score floor for Pareto entry (default: 15).")
+    ap.add_argument("--angular_thresh", type=float, default=None, metavar="FLOAT",
+                    help="Angular boundary between the High_Priority and "
+                         "Moderate_Priority regions (default: 0.30).")
     ap.add_argument("--plot_dpi", type=int, default=None, metavar="INT",
                     help="Plot resolution. Default: 400")
     args = ap.parse_args()
@@ -345,11 +355,11 @@ def main():
         candidate_paths=args.candidates,
         output_dir=args.output_dir,
         blosum_scheme=args.blosum,
-        include_target=not args.no_target_point,
         known_xr=args.known_xr,
         plot_dpi=args.plot_dpi,
         score_thresh=args.score_thresh,
         score_floor=args.score_floor,
+        angular_thresh=args.angular_thresh,
     )
 
 

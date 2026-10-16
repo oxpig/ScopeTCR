@@ -132,15 +132,30 @@ def test_angular_distance_nans():
 # ------------------------------------------------------------------ #
 
 @pytest.mark.parametrize("bl,ang,expected", [
-    (25, 0.20, "High_Priority_Mimic"),
-    (25, 0.27, "Moderate_Priority_Mimic"),
-    (25, 0.50, "Seq_Similar_Structure_Divergent"),
-    (17, 0.20, "Structure_Similar_Seq_Divergent"),
-    (10, 0.20, "Structure_Similar_Chemically_Weak"),
-    (10, 0.60, "Low_Priority_Candidate"),
+    # Single angular threshold at 0.30, sequence thresholds 20 / 15.
+    (25, 0.20, "High_Priority"),       # score >= 20, ang <= 0.30
+    (25, 0.30, "High_Priority"),       # boundary is inclusive
+    (25, 0.50, "Moderate_Priority"),   # score >= 20, ang > 0.30
+    (17, 0.20, "Sequence_Divergent"),  # 15 <= score < 20, ang <= 0.30
+    (15, 0.20, "Sequence_Divergent"),  # floor is inclusive
+    (10, 0.20, "Chemically_Weak"),     # score < 15, ang <= 0.30
+    (10, 0.60, "Low_Priority"),        # score < 20, ang > 0.30
+    (17, 0.60, "Low_Priority"),        # mid score but beyond threshold
 ])
 def test_classify_region(bl, ang, expected):
     assert classify_region(bl, ang) == expected
+
+
+def test_classify_region_covers_all_names():
+    """Every region in REGION_NAMES is reachable, and nothing else is returned."""
+    import scopetcr.utils as _utils
+    produced = {
+        classify_region(bl, ang)
+        for bl in (25, 17, 10)
+        for ang in (0.10, 0.50)
+    }
+    assert produced <= set(_utils.REGION_NAMES)
+    assert len(_utils.REGION_NAMES) == 5
 
 
 # ------------------------------------------------------------------ #
@@ -215,28 +230,28 @@ def test_custom_thresholds_applied():
     orig_bt = _utils.REGION_BLOSUM_THRESH
     orig_bf = _utils.REGION_BLOSUM_FLOOR
     orig_at = _utils.REGION_ANGULAR_THRESH
-    orig_ab = _utils.REGION_ANGULAR_BORDERLINE
 
     try:
         # Override to strict thresholds
-        _utils.REGION_BLOSUM_THRESH      = 30.0
-        _utils.REGION_BLOSUM_FLOOR       = 20.0
-        _utils.REGION_ANGULAR_THRESH     = 0.15
-        _utils.REGION_ANGULAR_BORDERLINE = 0.20
+        _utils.REGION_BLOSUM_THRESH  = 30.0
+        _utils.REGION_BLOSUM_FLOOR   = 20.0
+        _utils.REGION_ANGULAR_THRESH = 0.15
 
-        # BLOSUM=22 ang=0.10 → with defaults would be High_Priority_Mimic (22≥20, 0.10≤0.25)
-        # with strict thresholds: 22 < 30 so NOT High_Priority_Mimic
-        assert classify_region(22, 0.10) != "High_Priority_Mimic"
+        # score=22 ang=0.10 → High_Priority under defaults (22>=20, 0.10<=0.30),
+        # but 22 < 30 here, so it drops to Sequence_Divergent (22 >= floor 20)
+        assert classify_region(22, 0.10) == "Sequence_Divergent"
 
-        # BLOSUM=35 ang=0.10 → with strict thresholds: 35≥30, 0.10≤0.15 → High_Priority_Mimic
-        assert classify_region(35, 0.10) == "High_Priority_Mimic"
+        # score=35 ang=0.10 → 35>=30 and 0.10<=0.15 → High_Priority
+        assert classify_region(35, 0.10) == "High_Priority"
 
-        # BLOSUM=35 ang=0.17 → 35≥30, 0.15 < 0.17 ≤ 0.20 → Moderate_Priority_Mimic
-        assert classify_region(35, 0.17) == "Moderate_Priority_Mimic"
+        # score=35 ang=0.17 → 35>=30 but 0.17 > 0.15 → Moderate_Priority
+        assert classify_region(35, 0.17) == "Moderate_Priority"
+
+        # score=10 ang=0.10 → below floor, within threshold → Chemically_Weak
+        assert classify_region(10, 0.10) == "Chemically_Weak"
 
     finally:
         # Always restore defaults even if test fails
-        _utils.REGION_BLOSUM_THRESH      = orig_bt
-        _utils.REGION_BLOSUM_FLOOR       = orig_bf
-        _utils.REGION_ANGULAR_THRESH     = orig_at
-        _utils.REGION_ANGULAR_BORDERLINE = orig_ab
+        _utils.REGION_BLOSUM_THRESH  = orig_bt
+        _utils.REGION_BLOSUM_FLOOR   = orig_bf
+        _utils.REGION_ANGULAR_THRESH = orig_at

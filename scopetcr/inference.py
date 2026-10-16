@@ -105,8 +105,7 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
     region_dir = out_root / output_subdir / sid
     region_dir.mkdir(parents=True, exist_ok=True)
 
-    for rname in ["High_Priority_Mimic","Moderate_Priority_Mimic","Seq_Similar_Structure_Divergent",
-                  "Structure_Similar_Seq_Divergent","Structure_Similar_Chemically_Weak","Low_Priority_Candidate"]:
+    for rname in utils.REGION_NAMES:
         sub = df[df["region"] == rname][keep].reset_index(drop=True)
         sub.to_csv(region_dir / f"{rname}.csv", index=False)
         print(f"    {rname}: {len(sub)}")
@@ -190,10 +189,10 @@ def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
             if c in sorted_df.columns]
     sorted_df[keep].to_csv(out_dir / f"{sid}_candidates.csv", index=False)
 
-    n_tp = (sorted_df["region"] == "High_Priority_Mimic").sum()
-    n_fn = (sorted_df["region"] == "Structure_Similar_Seq_Divergent").sum()
+    n_tp = (sorted_df["region"] == "High_Priority").sum()
+    n_fn = (sorted_df["region"] == "Sequence_Divergent").sum()
     print(f"  ✓ {output_subdir}/{sid}_candidates.csv")
-    print(f"    Passed gate: {passes.sum()} | High_Priority_Mimic: {n_tp} | Structure_Similar_Seq_Divergent: {n_fn}")
+    print(f"    Passed gate: {passes.sum()} | High_Priority: {n_tp} | Sequence_Divergent: {n_fn}")
 
     _save_region_csvs(sorted_df, seq, sid, out_root, known_xr,
                       score_col, f"{output_subdir}/region_split_with_plots", plot_dpi=plot_dpi,
@@ -291,7 +290,7 @@ def load_artifacts(artifacts_dir) -> dict:
 
 def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
         blosum_thresh: float = 20.0, blosum_floor: float = 15.0,
-        angular_thresh: float = 0.25, angular_borderline: float = 0.30,
+        angular_thresh: float = 0.30,
         tcr_weights: np.ndarray = None,
         _preloaded: dict = None, plot_dpi: int = None,
         progress_callback=None):
@@ -311,6 +310,12 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     def _progress(frac: float, msg: str):
         if progress_callback is not None:
             progress_callback(frac, msg)
+
+    # Region boundaries are read from module-level constants by classify_region
+    # and the plotter, so apply the caller's thresholds there.
+    utils.REGION_BLOSUM_THRESH  = blosum_thresh
+    utils.REGION_BLOSUM_FLOOR   = blosum_floor
+    utils.REGION_ANGULAR_THRESH = angular_thresh
 
     # Normalise blosum_scheme to a frozenset of individual scheme names.
     if isinstance(blosum_scheme, str):
@@ -730,13 +735,12 @@ def main():
         help=BLOSUM_SCHEME_HELP,
     )
     ap.add_argument("--blosum_thresh",      type=float, default=20.0, metavar="FLOAT",
-                    help="Min BLOSUM score for High_Priority_Mimic region (default: 20.0)")
+                    help="Min sequence score for the High_Priority region (default: 20.0)")
     ap.add_argument("--blosum_floor",       type=float, default=15.0, metavar="FLOAT",
                     help="Min sequence score to enter Pareto ranking (default: 15.0)")
-    ap.add_argument("--angular_thresh",     type=float, default=0.25, metavar="FLOAT",
-                    help="Angular distance cutoff for High_Priority_Mimic region (default: 0.25)")
-    ap.add_argument("--angular_borderline", type=float, default=0.30, metavar="FLOAT",
-                    help="Angular distance upper bound for Moderate_Priority_Mimic (default: 0.30)")
+    ap.add_argument("--angular_thresh",     type=float, default=0.30, metavar="FLOAT",
+                    help="Angular distance boundary separating the High_Priority and "
+                         "Moderate_Priority regions (default: 0.30)")
     ap.add_argument(
         "--tcr_weights",
         default=None,
@@ -767,6 +771,8 @@ def main():
     )
     run(input_dir=args.input_dir, artifacts_dir=artifacts_dir,
         output_dir=args.output_dir, blosum_scheme=args.blosum,
+        blosum_thresh=args.blosum_thresh, blosum_floor=args.blosum_floor,
+        angular_thresh=args.angular_thresh,
         tcr_weights=tcr_weights)
 
 

@@ -224,8 +224,7 @@ KNOWN_XR_MAP = {
 
 # Region classification thresholds
 REGION_BLOSUM_THRESH      = 20
-REGION_ANGULAR_THRESH     = 0.25
-REGION_ANGULAR_BORDERLINE = 0.30
+REGION_ANGULAR_THRESH     = 0.30
 REGION_BLOSUM_FLOOR       = 15
 
 # Physchem (Atchley) score thresholds — range is ~-28 to +35 (7 active positions × [-4, +5])
@@ -625,21 +624,37 @@ def tolerance_binned_ranks(values, tol: float = 0.03):
 # Region classification
 # ============================================================
 
+# Canonical region order, used for CSV output and plot legends.
+REGION_NAMES = [
+    "High_Priority",
+    "Moderate_Priority",
+    "Sequence_Divergent",
+    "Chemically_Weak",
+    "Low_Priority",
+]
+
+
 def classify_region(score: float, angular: float,
                     score_thresh: float = None, score_floor: float = None) -> str:
+    """
+    Assign a candidate to one of five plausibility regions using a single
+    angular threshold.
+
+      High_Priority       score >= thresh,          angular <= AT   (green)
+      Moderate_Priority   score >= thresh,          angular >  AT   (orange)
+      Sequence_Divergent  floor <= score < thresh,  angular <= AT   (blue)
+      Chemically_Weak     score <  floor,           angular <= AT   (red)
+      Low_Priority        score <  thresh,          angular >  AT   (grey)
+    """
     st = REGION_BLOSUM_THRESH if score_thresh is None else score_thresh
     sf = REGION_BLOSUM_FLOOR  if score_floor  is None else score_floor
-    if score >= st and angular <= REGION_ANGULAR_THRESH:
-        return "High_Priority_Mimic"
-    if score >= st and REGION_ANGULAR_THRESH < angular <= REGION_ANGULAR_BORDERLINE:
-        return "Moderate_Priority_Mimic"
-    if score >= st and angular > REGION_ANGULAR_BORDERLINE:
-        return "Seq_Similar_Structure_Divergent"
-    if sf <= score < st and angular <= REGION_ANGULAR_THRESH:
-        return "Structure_Similar_Seq_Divergent"
-    if score < sf and angular <= REGION_ANGULAR_THRESH:
-        return "Structure_Similar_Chemically_Weak"
-    return "Low_Priority_Candidate"
+    at = REGION_ANGULAR_THRESH
+
+    if score >= st:
+        return "High_Priority" if angular <= at else "Moderate_Priority"
+    if angular > at:
+        return "Low_Priority"
+    return "Sequence_Divergent" if score >= sf else "Chemically_Weak"
 
 
 def best_angular_known(df, known_xr: list):

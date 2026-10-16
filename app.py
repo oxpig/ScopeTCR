@@ -88,9 +88,9 @@ with st.sidebar:
         options=["Standard", "TCR facing weighted", "SASA"],
         default=["Standard", "TCR facing weighted", "SASA"],
         help=(
-            "**Standard** — uniform BLOSUM62\n\n"
-            "**TCR facing weighted** — P4–P7 upweighted, anchor positions zeroed\n\n"
-            "**SASA** — solvent-exposure weighted (needs full pMHC complex)"
+            "**Standard**: uniform BLOSUM62\n\n"
+            "**TCR facing weighted**: P4–P7 upweighted, anchor positions zeroed\n\n"
+            "**SASA**: solvent-exposure weighted (needs full pMHC complex)"
         ),
     )
     if not seq_schemes:
@@ -152,7 +152,7 @@ with st.sidebar:
     blosum_scheme_internal = _selected_internal if _selected_internal else {"standard"}
 
     _BLOSUM_DEFAULTS = {"blosum_thresh": 20.0, "blosum_floor": 15.0}
-    _ANGULAR_DEFAULTS = {"angular_thresh": 0.25, "angular_borderline": 0.30}
+    _ANGULAR_DEFAULTS = {"angular_thresh": 0.30}
 
     col_b1, col_b2 = st.columns([3, 1])
     with col_b1:
@@ -165,12 +165,12 @@ with st.sidebar:
             st.rerun()
 
     blosum_thresh = st.number_input(
-        "High Priority Mimic threshold",
+        "High Priority threshold",
         value=_BLOSUM_DEFAULTS["blosum_thresh"],
         min_value=0.0,
         step=1.0,
         key="blosum_thresh",
-        help="Minimum sequence score for a candidate to enter the High Priority Mimic region.",
+        help="Minimum sequence score for a candidate to enter the High Priority region.",
     )
     blosum_floor = st.number_input(
         "Sequence score floor",
@@ -182,12 +182,12 @@ with st.sidebar:
     )
     if blosum_floor > blosum_thresh:
         st.error(
-            "Sequence score floor cannot be higher than the High Priority Mimic threshold."
+            "Sequence score floor cannot be higher than the High Priority threshold."
         )
 
     col_a1, col_a2 = st.columns([3, 1])
     with col_a1:
-        st.subheader("Angular Thresholds")
+        st.subheader("Angular Threshold")
     with col_a2:
         st.write("")
         if st.button("Reset", key="reset_angular"):
@@ -196,29 +196,20 @@ with st.sidebar:
             st.rerun()
 
     angular_thresh = st.number_input(
-        "High Priority Mimic angular threshold",
+        "Angular threshold",
         value=_ANGULAR_DEFAULTS["angular_thresh"],
         min_value=0.0,
         max_value=1.0,
         step=0.01,
         format="%.2f",
         key="angular_thresh",
-        help="Maximum angular distance for a candidate to enter the High Priority Mimic region.",
+        help=(
+            "Single angular distance boundary. At or below it a candidate is "
+            "High Priority, Sequence Divergent or Chemically Weak depending on "
+            "its sequence score. Above it a candidate is Moderate Priority or "
+            "Low Priority."
+        ),
     )
-    angular_borderline = st.number_input(
-        "Moderate Priority Mimic angular threshold",
-        value=_ANGULAR_DEFAULTS["angular_borderline"],
-        min_value=0.0,
-        max_value=1.0,
-        step=0.01,
-        format="%.2f",
-        key="angular_borderline",
-        help="Angular distance upper bound for the Moderate Priority Mimic region.",
-    )
-    if angular_thresh > angular_borderline:
-        st.error(
-            "High Priority Mimic threshold cannot exceed the Moderate Priority Mimic threshold."
-        )
 
     st.markdown("---")
     st.caption("Pre-trained artifacts are auto-downloaded on first run (~/.scopetcr/artifacts).")
@@ -229,22 +220,14 @@ with st.sidebar:
 
 _PARSER = PDB.PDBParser(QUIET=True)
 
-REGION_LABELS = [
-    "High_Priority_Mimic",
-    "Moderate_Priority_Mimic",
-    "Seq_Similar_Structure_Divergent",
-    "Structure_Similar_Seq_Divergent",
-    "Structure_Similar_Chemically_Weak",
-    "Low_Priority_Candidate",
-]
+REGION_LABELS = list(_utils.REGION_NAMES)
 
 REGION_COLOUR_LABELS = {
-    "High_Priority_Mimic":               "High Priority Mimic (Green)",
-    "Moderate_Priority_Mimic":           "Moderate Priority Mimic (Purple)",
-    "Seq_Similar_Structure_Divergent":   "Seq Similar / Structure Divergent (Orange)",
-    "Structure_Similar_Seq_Divergent":   "Structure Similar / Sequence Divergent (Blue)",
-    "Structure_Similar_Chemically_Weak": "Structure Similar, Chemically Weak (Red)",
-    "Low_Priority_Candidate":            "Low Priority Candidate (Grey)",
+    "High_Priority":      "High Priority (Green)",
+    "Moderate_Priority":  "Moderate Priority (Orange)",
+    "Sequence_Divergent": "Sequence Divergent (Blue)",
+    "Chemically_Weak":    "Chemically Weak (Red)",
+    "Low_Priority":       "Low Priority (Grey)",
 }
 
 SCHEME_SUBDIRS = {
@@ -309,7 +292,7 @@ def _render_results(fallback_sid: str, default_schemes: list):
         for i in range(0, len(scheme_plot_keys), 2):
             cols = st.columns(2)
             for j, s in enumerate(scheme_plot_keys[i: i + 2]):
-                label = "Physicochemical (Physchem)" if s == "Physchem" else f"{s} — BLOSUM62"
+                label = "Physicochemical (Physchem)" if s == "Physchem" else f"{s} BLOSUM62"
                 norm_key = f"mimic_prioritisation_{s}_normalised"
                 raw_key  = f"mimic_prioritisation_{s}"
                 if use_normalised and norm_key in results["plots"]:
@@ -345,13 +328,13 @@ def _render_results(fallback_sid: str, default_schemes: list):
         scheme_csvs = results["csvs"][s]
         if not scheme_csvs:
             continue
-        scheme_label = "PHYSICOCHEMICAL (PHYSCHEM)" if s == "Physchem" else f"{s.upper()} — BLOSUM62"
+        scheme_label = "PHYSICOCHEMICAL (PHYSCHEM)" if s == "Physchem" else f"{s.upper()} BLOSUM62"
         st.markdown(f"**{scheme_label}:**")
 
         all_key = f"{s}_all"
         if all_key in results.get("csvs", {}):
             st.download_button(
-                f"⬇ All candidates — {scheme_label} (Pareto-ranked, all regions)",
+                f"⬇ All candidates, {scheme_label} (Pareto-ranked, all regions)",
                 data=results["csvs"][all_key],
                 file_name=f"{display_sid}_{s}_all_candidates.csv",
                 mime="text/csv",
@@ -397,7 +380,7 @@ def _validate_pdb(pdb_bytes: bytes) -> tuple[bool, str, str]:
     if n != 9:
         seq = _extract_9mer_sequence(residues)
         return False, seq, (
-            f"Peptide chain has {n} residue(s) — ScopeTCR requires exactly 9. "
+            f"Peptide chain has {n} residue(s). ScopeTCR requires exactly 9. "
             f"Detected sequence: {seq}"
         )
 
@@ -411,18 +394,16 @@ def _validate_pdb(pdb_bytes: bytes) -> tuple[bool, str, str]:
     return True, seq, ""
 
 
-def _patch_thresholds(bt, bf, at, ab):
-    _utils.REGION_BLOSUM_THRESH      = bt
-    _utils.REGION_BLOSUM_FLOOR       = bf
-    _utils.REGION_ANGULAR_THRESH     = at
-    _utils.REGION_ANGULAR_BORDERLINE = ab
+def _patch_thresholds(bt, bf, at):
+    _utils.REGION_BLOSUM_THRESH  = bt
+    _utils.REGION_BLOSUM_FLOOR   = bf
+    _utils.REGION_ANGULAR_THRESH = at
 
 
 def _restore_thresholds():
-    _utils.REGION_BLOSUM_THRESH      = 20
-    _utils.REGION_BLOSUM_FLOOR       = 15
-    _utils.REGION_ANGULAR_THRESH     = 0.25
-    _utils.REGION_ANGULAR_BORDERLINE = 0.30
+    _utils.REGION_BLOSUM_THRESH  = 20
+    _utils.REGION_BLOSUM_FLOOR   = 15
+    _utils.REGION_ANGULAR_THRESH = 0.30
 
 
 def _collect_results(out_root: Path, sid: str, schemes: list) -> dict:
@@ -528,7 +509,7 @@ if uploaded is not None:
 
     st.success(f"Valid 9-mer detected. sequence: **{seq}**")
 
-    thresholds_valid = blosum_floor <= blosum_thresh and angular_thresh <= angular_borderline
+    thresholds_valid = blosum_floor <= blosum_thresh
     schemes_valid = bool(seq_schemes) or run_physchem
     run_btn = st.button("Run ScopeTCR", type="primary", use_container_width=True,
                         disabled=not (thresholds_valid and schemes_valid))
@@ -546,7 +527,7 @@ if uploaded is not None:
                 input_dir.mkdir()
                 (input_dir / uploaded.name).write_bytes(pdb_bytes)
 
-                _patch_thresholds(blosum_thresh, blosum_floor, angular_thresh, angular_borderline)
+                _patch_thresholds(blosum_thresh, blosum_floor, angular_thresh)
 
                 log_buf = io.StringIO()
                 try:
@@ -561,7 +542,7 @@ if uploaded is not None:
 
                     def _on_progress(frac: float, msg: str):
                         pct = int(frac * 100)
-                        progress_bar.progress(frac, text=f"{pct}% — {msg}")
+                        progress_bar.progress(frac, text=f"{pct}%  {msg}")
                         status_text.caption(msg)
 
                     with redirect_stdout(log_buf):
@@ -573,7 +554,6 @@ if uploaded is not None:
                             blosum_thresh=blosum_thresh,
                             blosum_floor=blosum_floor,
                             angular_thresh=angular_thresh,
-                            angular_borderline=angular_borderline,
                             tcr_weights=tcr_weights_arr,
                             _preloaded=preloaded,
                             plot_dpi=150,
@@ -618,13 +598,30 @@ if mode == MODE_CUSTOM:
         key="custom_target",
         help="The reference 9-mer pMHC everything is scored against.",
     )
+    # The round counter is part of the uploader key, so bumping it rebuilds the
+    # widget empty. That is the only way to clear a multi-file uploader.
+    _cand_round = st.session_state.get("cand_round", 0)
     candidate_files = st.file_uploader(
         "Candidate PDBs",
         type=["pdb"],
         accept_multiple_files=True,
-        key="custom_candidates",
+        key=f"custom_candidates_{_cand_round}",
         help="One PDB per candidate peptide. Each must contain a 9-mer peptide chain.",
     )
+
+    if candidate_files:
+        _c1, _c2 = st.columns([1, 3])
+        with _c1:
+            if st.button("Clear all candidates", use_container_width=True):
+                st.session_state["cand_round"] = _cand_round + 1
+                for _k in ("results", "log", "sid", "display_schemes", "last_custom_id"):
+                    st.session_state.pop(_k, None)
+                st.rerun()
+        with _c2:
+            st.caption(
+                f"{len(candidate_files)} file(s) loaded. Remove one with its ✕, "
+                "or clear them all."
+            )
 
     # Invalidate cached results when either selection changes
     _custom_id = (
@@ -647,14 +644,12 @@ if mode == MODE_CUSTOM:
         st.success(f"Target 9-mer detected. sequence: **{seq}**  ·  "
                    f"{len(candidate_files)} candidate structure(s) uploaded")
 
-        include_target = st.checkbox(
-            "Plot the target as a self-comparison point",
-            value=True,
-            help="Adds the target at angular distance 0 with its own self-score, "
-                 "drawn as the star. It is also written into the region CSVs.",
+        st.caption(
+            "The target is always scored against itself and drawn as the star at "
+            "angular distance 0."
         )
 
-        thresholds_valid = blosum_floor <= blosum_thresh and angular_thresh <= angular_borderline
+        thresholds_valid = blosum_floor <= blosum_thresh
         schemes_valid = bool(seq_schemes) or run_physchem
         run_btn = st.button("Score candidates", type="primary", use_container_width=True,
                             disabled=not (thresholds_valid and schemes_valid))
@@ -677,7 +672,7 @@ if mode == MODE_CUSTOM:
                     for f in candidate_files:
                         (cand_dir / f.name).write_bytes(f.read())
 
-                    _patch_thresholds(blosum_thresh, blosum_floor, angular_thresh, angular_borderline)
+                    _patch_thresholds(blosum_thresh, blosum_floor, angular_thresh)
 
                     log_buf = io.StringIO()
                     try:
@@ -685,7 +680,7 @@ if mode == MODE_CUSTOM:
                         status_text  = st.empty()
 
                         def _on_progress(frac: float, msg: str):
-                            progress_bar.progress(frac, text=f"{int(frac * 100)}% — {msg}")
+                            progress_bar.progress(frac, text=f"{int(frac * 100)}%  {msg}")
                             status_text.caption(msg)
 
                         with redirect_stdout(log_buf):
@@ -694,9 +689,9 @@ if mode == MODE_CUSTOM:
                                 candidate_paths=[str(cand_dir)],
                                 output_dir=str(output_dir),
                                 blosum_scheme=blosum_scheme_internal,
-                                include_target=include_target,
                                 score_thresh=blosum_thresh,
                                 score_floor=blosum_floor,
+                                angular_thresh=angular_thresh,
                                 tcr_weights=tcr_weights_arr,
                                 plot_dpi=150,
                                 progress_cb=_on_progress,

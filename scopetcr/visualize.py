@@ -276,7 +276,6 @@ def plot_mimic_prioritisation(
     BT  = _utils.REGION_BLOSUM_THRESH if score_thresh is None else score_thresh
     BF  = _utils.REGION_BLOSUM_FLOOR  if score_floor  is None else score_floor
     AT  = _utils.REGION_ANGULAR_THRESH
-    AB  = _utils.REGION_ANGULAR_BORDERLINE
 
     ang = df["angular_dist_to_query"].values
     bl  = df[blosum_col].values
@@ -293,12 +292,11 @@ def plot_mimic_prioritisation(
         else:
             y_lim = (-45, 110)  # sensible default for normalised axis
 
-    q1  = (bl >= BT) & (ang <= AT)
-    qB  = (bl >= BT) & (ang >  AT) & (ang <= AB)
-    q2  = (bl >= BT) & (ang >  AB)
-    fnp = (bl <  BT) & (bl >= BF)  & (ang <= AT)
-    fnu = (bl <  BF) & (ang <= AT)
-    q4  = (bl <  BT) & (ang >  AT)
+    q1  = (bl >= BT) & (ang <= AT)                  # High Priority        (green)
+    q2  = (bl >= BT) & (ang >  AT)                  # Moderate Priority    (orange)
+    fnp = (bl <  BT) & (bl >= BF) & (ang <= AT)     # Sequence Divergent   (blue)
+    fnu = (bl <  BF) & (ang <= AT)                  # Chemically Weak      (red)
+    q4  = (bl <  BT) & (ang >  AT)                  # Low Priority         (grey)
 
     plt.rcParams.update({
         "figure.facecolor": "white", "axes.facecolor": "white",
@@ -318,33 +316,31 @@ def plot_mimic_prioritisation(
                color="#bfbfbf",
                edgecolors="white" if _sparse else "none",
                linewidths=0.4 if _sparse else 0.0, zorder=1,
-               label=f"Low Priority Candidate (n={q4.sum()})")
-    ax.scatter(ang[qB],  bl[qB],  s=55,  alpha=0.70, color="#9467bd", edgecolors="white", linewidths=0.4, zorder=2,
-               label=f"Moderate Priority Mimic (n={qB.sum()})")
+               label=f"Low Priority (n={q4.sum()})")
     ax.scatter(ang[q2],  bl[q2],  s=45,  alpha=0.55, color="#ff7f0e", edgecolors="none", zorder=3,
-               label=f"Seq Similar / Structure Divergent (n={q2.sum()})")
+               label=f"Moderate Priority (n={q2.sum()})")
     ax.scatter(ang[fnu], bl[fnu], s=55,  alpha=0.60, color="#e07070", edgecolors="white", linewidths=0.4, zorder=4,
-               label=f"Structure Similar / Chemically Weak (n={fnu.sum()})")
+               label=f"Chemically Weak (n={fnu.sum()})")
     ax.scatter(ang[fnp], bl[fnp], s=65,  alpha=0.75, color="#1f77b4", edgecolors="white", linewidths=0.5, zorder=5,
-               label=f"Structure Similar / Seq Divergent (n={fnp.sum()})")
+               label=f"Sequence Divergent (n={fnp.sum()})")
     ax.scatter(ang[q1],  bl[q1],  s=65,  alpha=0.85, color="#2ca02c", edgecolors="black", linewidths=0.5, zorder=6,
-               label=f"High Priority Mimic (n={q1.sum()})")
+               label=f"High Priority (n={q1.sum()})")
 
     # Shaded zones (use dynamic y limits so they scale with normalisation)
     _y_top = (y_lim[1] if y_lim is not None else 50)
     _y_bot = (y_lim[0] if y_lim is not None else -20)
     _x_right = (x_lim[1] if x_lim is not None else 0.8)
-    ax.fill_between([0, AT],        BT, _y_top, color="#2ca02c", alpha=0.05, zorder=0)
-    ax.fill_between([AT, AB],       BT, _y_top, color="#9467bd", alpha=0.04, zorder=0)
-    ax.fill_between([AB, _x_right], BT, _y_top, color="#ff7f0e", alpha=0.04, zorder=0)
-    ax.fill_between([0, AT],   BF, BT,     color="#1f77b4", alpha=0.06, zorder=0)
-    ax.fill_between([0, AT],   _y_bot, BF, color="#e07070", alpha=0.06, zorder=0)
+    _x_left  = (x_lim[0] if x_lim is not None else 0.0)
+    ax.fill_between([_x_left, AT],  BT, _y_top, color="#2ca02c", alpha=0.05, zorder=0)
+    ax.fill_between([AT, _x_right], BT, _y_top, color="#ff7f0e", alpha=0.04, zorder=0)
+    ax.fill_between([_x_left, AT],  BF, BT,     color="#1f77b4", alpha=0.06, zorder=0)
+    ax.fill_between([_x_left, AT],  _y_bot, BF, color="#e07070", alpha=0.06, zorder=0)
+    ax.fill_between([AT, _x_right], _y_bot, BT, color="#bfbfbf", alpha=0.05, zorder=0)
 
     # Threshold lines
     ax.axhline(BT, color="black",    ls="--", lw=1.5, alpha=0.4)
-    ax.axvline(AT, color="black",    ls="--", lw=1.5, alpha=0.4)
-    ax.axvline(AB, color="#9467bd",  ls=":",  lw=2.0, alpha=0.75,
-               label=f"Moderate Priority Mimic boundary ({AB})")
+    ax.axvline(AT, color="black",    ls="--", lw=1.5, alpha=0.4,
+               label=f"Angular threshold ({AT})")
     ax.axhline(BF, color="#e07070",  ls=":",  lw=2,   alpha=0.6,
                label=f"Sequence score floor ({BF:.1f})")
 
@@ -390,7 +386,8 @@ def plot_mimic_prioritisation(
     )
 
     _y_min, _y_max = y_lim if y_lim is not None else (-20, 50)
-    _x_min, _x_max = x_lim if x_lim is not None else (0, 0.8)
+    # Pad left of zero so the target star at x=0 does not sit on the y-axis.
+    _x_min, _x_max = x_lim if x_lim is not None else (-0.02, 0.8)
     ax.set_xlim(_x_min, _x_max)
     ax.set_ylim(_y_min, _y_max)
     ax.set_xticks(np.arange(0, _x_max + 1e-9, 0.1))
