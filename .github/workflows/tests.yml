@@ -1,0 +1,48 @@
+name: Tests
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.10', '3.11', '3.12']
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install package with web and dev extras
+        run: |
+          python -m pip install --upgrade pip
+          pip install ".[web,dev]"
+
+      # The app test loads the UMAP model, which refits from training features
+      # (~80s) when no cached pickle exists. The pickle is version-sensitive,
+      # so the key includes the Python version.
+      - name: Cache refitted UMAP
+        uses: actions/cache@v4
+        with:
+          path: artifacts/umap_refitted.pkl
+          key: umap-${{ matrix.python-version }}-${{ hashFiles('artifacts/umap_params.json') }}
+
+      - name: Run tests
+        # Point at the in-repo artifacts so nothing is downloaded from Zenodo.
+        # NUMBA_NUM_THREADS matches how the app itself is run, since Numba's
+        # default threading layer is not thread-safe under Streamlit.
+        env:
+          SCOPETCR_ARTIFACTS_DIR: ${{ github.workspace }}/artifacts
+          NUMBA_NUM_THREADS: 1
+        run: pytest tests/ -v --tb=short
