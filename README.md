@@ -2,7 +2,7 @@
 
 **Structural Clusterer of Peptide Epitopes for T Cell Receptor Cross-reactivity Screening.**
 
-SCoPE<sup>TCR</sup> assigns new peptide–MHC (pMHC) structures to backbone-conformation clusters and screens a training database for potential T-cell cross-reactive candidates using a combination of structural geometry and sequence scoring.
+SCoPE<sup>TCR</sup> screens for peptides that could be mistaken for a target epitope by the same T-cell receptor. It combines backbone conformation, taken from crystal or predicted pMHC structures, with sequence compatibility, and ranks the result into interpretable priority regions for experimental follow-up.
 
 ---
 
@@ -10,46 +10,65 @@ SCoPE<sup>TCR</sup> assigns new peptide–MHC (pMHC) structures to backbone-conf
 
 ![image1](scope.png)
 
-1. **Backbone clustering** (training, `train_github.py`): 9-mer peptides are clustered by the angular distance between their φ/ψ dihedral angles. Medoid conformations and UMAP embeddings are saved as *artifacts*.
+9-mer peptides from a curated HLA-A\*02:01 structure database are clustered by the angular distance between their φ/ψ backbone dihedral angles. Each cluster's medoid conformation, together with UMAP embeddings, is published as a set of *artifacts*.
 
-2. **Inference** (`scopetcr`): A new peptide PDB is:
-   - Assigned to a cluster based on most similar medoid.
-   - Scored against all peptides in that cluster and nearby clusters using BLOSUM62 combined with angular distance.
-   - Ranked via **Pareto-front** ranking (maximise BLOSUM, minimise angular distance).
+At inference time a new peptide structure is:
 
-3. **Outputs**: Per-candidate CSVs, plausibility scatter plots, and UMAP overlays.
+1. **Assigned** to a cluster by comparing it to every cluster medoid.
+2. **Retrieved against** every cluster whose medoid lies within a backbone-similarity basin of `T_basin = 0.45` of the query's own medoid, capped between 5 and 15 clusters. Every peptide in those clusters becomes a candidate.
+3. **Scored** on two axes: angular distance to the query (backbone similarity) and a sequence score (BLOSUM62 by default).
+4. **Ranked** by Pareto non-dominated sorting, maximising sequence score while minimising angular distance.
+5. **Classified** into one of five plausibility regions.
+
+Pareto ranking and the regions do different jobs. The region tells you *whether* to follow a candidate up; the Pareto front tells you *in what order* within that region.
 
 ---
 
-## `--blosum` scoring schemes
+## Two ways to use it
+
+| Mode | Command | What it does | Needs artifacts |
+|------|---------|--------------|-----------------|
+| **Peptidome screen** | `scopetcr` | Screens the full HLA-A\*02:01 peptidome for candidates structurally similar to your target | Yes |
+| **Score your own candidates** | `scopetcr-score` | Scores a set of structures you supply against a target, skipping retrieval entirely | No |
+
+Use the screen to *discover* candidates. Use `scopetcr-score` when you already have a shortlist, for example peptides from an experimental assay, and want to place them on the same 2-D map. Both modes produce identical outputs: ranked CSVs, per-region CSVs and a plausibility plot.
+
+---
+
+## Scoring schemes
 
 | Flag | Scheme | Description |
 |------|--------|-------------|
 | `--blosum standard` | Uniform BLOSUM62 | Every position weighted equally |
-| `--blosum tcr` | TCR-facing weights | P4–P7 upweighted (2.0×), anchor positions P2/P9 zeroed |
-| `--blosum sasa` | SASA-relative weights | Solvent-exposed positions upweighted (2.0×). Requires full pMHC complex. |
-| `--blosum hse` | HSE weights | Low half-sphere exposure positions upweighted (2.0×). Requires full pMHC complex. |
-| `--blosum all` | All four *(default)* | Runs all schemes, writes a separate output folder for each |
+| `--blosum tcr` | TCR-facing weights | P4–P6 upweighted 2.0×, P7 1.5×, P8 0.8×, P3 0.4×, anchors P2/P9 zeroed |
+| `--blosum sasa` | SASA-relative weights | Solvent-exposed positions upweighted 2.0×. Needs the full pMHC complex. |
+| `--blosum physchem` | Atchley physicochemical | 5-factor property similarity rather than evolutionary substitution rates |
+| `--blosum all` | All four *(default)* | Runs every scheme, one output folder each |
 
 **Which should I use?**
-- Peptide PDB only (no MHC): use `--blosum standard` or `--blosum tcr`
-- Full pMHC complex: `--blosum sasa` or `--blosum hse` give structure-informed weights
-- Unsure: omit the flag (`--blosum all`) and compare results across schemes
+- Peptide-only PDB with no MHC: `--blosum standard` or `--blosum tcr`
+- Full pMHC complex: `--blosum sasa` adds structure-informed weighting
+- Unsure: leave the default and compare across schemes
+
+TCR weights are adjustable with `--tcr_weights` (nine comma-separated values).
 
 ---
 
 ## Plausibility regions
 
-Each candidate is classified into one of six regions based on BLOSUM score and angular distance to the query. Default thresholds are shown — all are adjustable via flags (see below).
+Every candidate falls into exactly one of five regions, split by a single angular threshold and two sequence-score thresholds.
 
-| Region | Interpretation | Default thresholds |
-|--------|---------------|--------------------|
-| **Likely TP** | High BLOSUM + close backbone → probable cross-reactive hit | BLOSUM ≥ 20, angular ≤ 0.25 |
-| **Borderline TP by Angular** | High BLOSUM, slightly outside angular threshold | BLOSUM ≥ 20, 0.25 < angular ≤ 0.30 |
-| **FP by BLOSUM** | High BLOSUM but backbone too different | BLOSUM ≥ 20, angular > 0.30 |
-| **Plausible FN** | Moderate BLOSUM + close backbone → weaker candidate | 15 ≤ BLOSUM < 20, angular ≤ 0.25 |
-| **Unlikely FN** | Low BLOSUM + close backbone | BLOSUM < 15, angular ≤ 0.25 |
-| **Likely TN** | Poor sequence AND structural match | everything else |
+| Region | Colour | Interpretation | Condition |
+|--------|--------|---------------|-----------|
+| **High Priority** | green | Strong sequence match on a similar backbone, the primary follow-up set | score ≥ 20, angular ≤ 0.30 |
+| **Moderate Priority** | orange | Strong sequence match but a divergent backbone | score ≥ 20, angular > 0.30 |
+| **Sequence Divergent** | blue | Similar backbone, only moderate sequence match | 15 ≤ score < 20, angular ≤ 0.30 |
+| **Chemically Weak** | red | Similar backbone but poor sequence compatibility | score < 15, angular ≤ 0.30 |
+| **Low Priority** | grey | Neither sequence nor backbone is similar | score < 20, angular > 0.30 |
+
+The sequence-score floor of 15 gates entry into Pareto ranking, not entry into the output. Candidates below it are still written to the Chemically Weak and Low Priority CSVs so nothing is silently discarded, they are simply not competitively ranked.
+
+The physicochemical scheme scores on a different scale and uses its own thresholds (20 and 10).
 
 ---
 
@@ -59,68 +78,78 @@ Each candidate is classified into one of six regions based on BLOSUM score and a
 pip install scopetcr
 ```
 
-Or from source:
+From source:
 
 ```bash
-git clone git@github.com:KingIfashe/ScopeTCR.git
-or 
 git clone https://github.com/KingIfashe/ScopeTCR.git
-
-then: 
-
 cd ScopeTCR
 pip install -e .
+```
+
+For the web app, include the optional extra:
+
+```bash
+pip install -e ".[web]"
 ```
 
 ---
 
 ## Quick start
 
-### CLI
+### Screen the peptidome
 
 ```bash
-# Minimal — auto-downloads artifacts on first run (~/.scopetcr/artifacts)
+# Minimal. Artifacts download automatically on first run (~/.scopetcr/artifacts)
 scopetcr --input_dir path/to/pdbs/ --output_dir results/
 
 # Supply your own artifacts
-scopetcr \
-  --input_dir  path/to/pdbs/ \
-  --artifacts  path/to/artifacts/ \
-  --output_dir results/
+scopetcr --input_dir pdbs/ --artifacts path/to/artifacts/ --output_dir results/
 
-# Choose a specific BLOSUM scoring scheme (default: all)
-scopetcr --input_dir pdbs/ --output_dir results/ --blosum standard
+# One scheme instead of all four
 scopetcr --input_dir pdbs/ --output_dir results/ --blosum tcr
-scopetcr --input_dir pdbs/ --output_dir results/ --blosum sasa
-scopetcr --input_dir pdbs/ --output_dir results/ --blosum hse
 
-# Custom classification thresholds
+# Custom thresholds and TCR weights
 scopetcr \
-  --input_dir          pdbs/ \
-  --output_dir         results/ \
-  --blosum             tcr \
-  --blosum_thresh      25 \
-  --blosum_floor       12 \
-  --angular_thresh     0.20 \
-  --angular_borderline 0.28
-
-# Force re-download of artifacts
-scopetcr --input_dir pdbs/ --output_dir results/ --download_artifacts
+  --input_dir      pdbs/ \
+  --output_dir     results/ \
+  --blosum         tcr \
+  --blosum_thresh  25 \
+  --blosum_floor   12 \
+  --angular_thresh 0.25 \
+  --tcr_weights    0,0,0.4,2,2,2,1.5,0.8,0
 ```
 
-### All CLI flags
+### Score your own candidates
 
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--input_dir` | *(required)* | Directory containing new 9-mer PDB files |
-| `--artifacts` | auto-download | Path to training artifacts directory |
-| `--output_dir` | *(required)* | Root directory for all outputs |
-| `--blosum` | `all` | Scoring scheme: `standard`, `tcr`, `sasa`, `hse`, `all` |
-| `--blosum_thresh` | `20.0` | Min BLOSUM score for Likely_TP region |
-| `--blosum_floor` | `15.0` | Min BLOSUM score to enter Pareto gate |
-| `--angular_thresh` | `0.25` | Angular distance cutoff for Likely_TP |
-| `--angular_borderline` | `0.30` | Angular upper bound for Borderline_TP |
-| `--download_artifacts` | `False` | Force re-download of artifacts even if cached |
+```bash
+scopetcr-score \
+  --target     target.pdb \
+  --candidates my_structures/ \
+  --output_dir results/
+
+# Individual files, a specific scheme, and known cross-reactive peptides to ring
+scopetcr-score \
+  --target     target.pdb \
+  --candidates a.pdb b.pdb c.pdb \
+  --output_dir results/ \
+  --blosum     standard \
+  --known_xr   SLDTLMTYV KLDSLMTLL
+```
+
+The target is always scored against itself and drawn as the star at angular distance 0.
+
+### Web app
+
+```bash
+docker build -t scopetcr .
+docker run --rm --name scopetcr -p 8501:8501 scopetcr
+```
+
+Then open <http://localhost:8501>. The app offers both modes, exposes every threshold in the sidebar, and lets you download each region CSV. Running without Docker needs the `web` extra:
+
+```bash
+streamlit run app.py
+```
 
 ### Python API
 
@@ -128,24 +157,67 @@ scopetcr --input_dir pdbs/ --output_dir results/ --download_artifacts
 from scopetcr import run
 
 run(
-    new_dir="path/to/new_pdbs/",
-    artifacts_dir=None,           # None → auto-download to ~/.scopetcr/artifacts
+    input_dir="path/to/new_pdbs/",
+    artifacts_dir=None,           # None downloads to ~/.scopetcr/artifacts
     output_dir="results/",
-    blosum_scheme="tcr",          # "standard" | "tcr" | "sasa" | "hse" | "all"
-    blosum_thresh=20.0,           # min BLOSUM for Likely_TP (default 20)
-    blosum_floor=15.0,            # min BLOSUM for Pareto gate (default 15)
-    angular_thresh=0.25,          # angular cutoff for Likely_TP (default 0.25)
-    angular_borderline=0.30,      # angular upper bound for Borderline_TP (default 0.30)
+    blosum_scheme="tcr",          # or a set, e.g. {"standard", "tcr"}
+    blosum_thresh=20.0,
+    blosum_floor=15.0,
+    angular_thresh=0.30,
+)
+```
+
+```python
+from scopetcr.score_custom import score_custom
+
+score_custom(
+    target_pdb="target.pdb",
+    candidate_paths=["my_structures/"],
+    output_dir="results/",
+    blosum_scheme="all",
 )
 ```
 
 ---
 
+## CLI reference
+
+### `scopetcr`
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--input_dir` | *(required)* | Directory of 9-mer pMHC PDB files |
+| `--output_dir` | *(required)* | Root directory for all outputs |
+| `--artifacts` | auto-download | Path to a training artifacts directory |
+| `--blosum` | `all` | `standard`, `tcr`, `sasa`, `physchem` or `all` |
+| `--blosum_thresh` | `20.0` | Min sequence score for the High Priority region |
+| `--blosum_floor` | `15.0` | Min sequence score to enter Pareto ranking |
+| `--angular_thresh` | `0.30` | Angular boundary between High and Moderate Priority |
+| `--tcr_weights` | `0,0,0.4,2,2,2,1.5,0.8,0` | Nine per-position weights for the TCR scheme |
+| `--download_artifacts` | `False` | Force re-download even if cached |
+
+### `scopetcr-score`
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--target` | *(required)* | Target pMHC PDB |
+| `--candidates` | *(required)* | Candidate PDB files and/or directories |
+| `--output_dir` | *(required)* | Directory for CSVs and plots |
+| `--blosum` | `all` | Same choices as above |
+| `--known_xr` | none | Sequences to ring as known cross-reactive peptides |
+| `--score_thresh` | `20.0` | Min sequence score for the High Priority region |
+| `--score_floor` | `15.0` | Sequence-score floor for Pareto entry |
+| `--angular_thresh` | `0.30` | Angular boundary between High and Moderate Priority |
+| `--plot_dpi` | `400` | Plot resolution |
+
+---
+
 ## Input
 
-- One or more **PDB files** in `--input_dir`, each containing a 9-mer peptide in an MHC-I complex.
-- The peptide chain is identified automatically (shortest chain with 8–15 standard amino acids).
-- For SASA and HSE scoring, the **full pMHC complex** (all chains) should be present.
+- **PDB files** containing a 9-mer peptide in an MHC-I complex.
+- The peptide chain is detected automatically: among chains of 8–15 standard amino acids, the one closest in length to 9 is chosen.
+- Glycine has no Cβ, so a pseudo-Cβ is constructed from the backbone frame. Peptides with glycine are handled normally.
+- For SASA scoring the **full pMHC complex** (all chains) should be present. Peptide-only structures fall back to uniform weights.
 
 ---
 
@@ -156,69 +228,66 @@ results/
 ├── new_assignments.csv                    # Cluster assignment + confidence per peptide
 ├── new_umap_coords.csv                    # UMAP coordinates
 │
-├── candidates_by_angular_distance/        # Always written — ranked by backbone similarity
+├── candidates_by_angular_distance/        # Always written, ranked by backbone similarity
 │   └── <sid>_candidates.csv
 │
-│   # Folders below are only written for the scheme(s) selected with --blosum
+│   # One folder per scheme selected with --blosum
 │
 ├── candidates_pareto_blosum/              # --blosum standard (or all)
-│   ├── <sid>_candidates.csv
+│   ├── <sid>_candidates.csv               #   all candidates, Pareto-ranked
 │   └── region_split_with_plots/
-│       ├── <sid>/Likely_TP.csv
-│       ├── <sid>/Plausible_FN.csv
-│       └── plots/plausibility_<sid>.png
+│       ├── <sid>/High_Priority.csv        #   one CSV per region, 5 total
+│       ├── <sid>/Moderate_Priority.csv
+│       ├── <sid>/Sequence_Divergent.csv
+│       ├── <sid>/Chemically_Weak.csv
+│       ├── <sid>/Low_Priority.csv
+│       └── plots/
+│           ├── mimic_prioritisation_<sid>.png
+│           └── mimic_prioritisation_<sid>_normalised.png
 │
 ├── candidates_pareto_tcr_weighted/        # --blosum tcr (or all)
 ├── candidates_pareto_sasa_weighted/       # --blosum sasa (or all)
-│   └── <sid>_sasa_weights.json           #   (per-position SASA values)
-├── candidates_pareto_hse_weighted/        # --blosum hse (or all)
-│   └── <sid>_hse_weights.json            #   (per-position HSE-up counts)
+│   └── <sid>_sasa_weights.json            #   per-position SASA values
+├── candidates_pareto_physchem/            # --blosum physchem (or all)
 │
 └── umap_plots/
-    ├── umap_overview.png
-    └── umap_publication.png
+    └── umap_overview.png                   # Query projected onto the training UMAP
 ```
+
+`scopetcr-score` writes the same per-scheme folders, without the UMAP plots or cluster assignments.
+
+The normalised plot expresses scores as a percentage of the query's self-score, using the weights of whichever scheme produced them, so a perfect self-match reads exactly 100%.
 
 ---
 
 ## Artifacts
 
-Pre-trained artifacts (trained on a curated HLA-A\*02:01 pMHC structure database) are hosted on Zenodo:
+Pre-trained artifacts, built from a curated HLA-A\*02:01 pMHC structure database, are on Zenodo:
 
-> **[Download artifacts — Zenodo 10.5281/zenodo.19069410](https://zenodo.org/records/19069410)**
+> **[Zenodo 10.5281/zenodo.19069410](https://zenodo.org/records/19069410)**
 
-They are downloaded automatically on first use (`~/.scopetcr/artifacts`).
+They download automatically on first use to `~/.scopetcr/artifacts`. Override the location with `--artifacts` or the `SCOPETCR_ARTIFACTS_DIR` environment variable.
 
-To use your own artifacts (e.g. trained with `scripts/train_github.py`):
+`scopetcr-score` needs no artifacts at all.
 
-```bash
-scopetcr --input_dir pdbs/ --artifacts my_artifacts/ --output_dir results/
-```
+Loading the UMAP model generates `artifacts/umap_refitted.pkl` (~130 MB) on first use. It is cached, gitignored, and regenerates on demand.
 
 ---
 
-## Training your own model
-
-Use `train_github.py` (included under `scripts/`):
+## Development
 
 ```bash
-python scripts/train_github.py \
-  --input_dir  training_pdbs/ \
-  --output_dir training_output/ \
-  --mode       kcenter \
-  --clusters   20 \
-  --umap
+pip install -e ".[web,dev]"
+pytest tests/ -v
 ```
 
-Pass the resulting `artifacts/` folder to `--artifacts` at inference time.
+Tests run on every push and pull request across Python 3.10, 3.11 and 3.12. Most need no artifacts, since `score_custom` and the pure helpers work from structures alone.
 
 ---
 
 ## Requirements
 
-- Python **3.10+**
-
-Core dependencies (all installed automatically via pip):
+Python **3.10+**. All dependencies install automatically via pip.
 
 | Package | Tested version |
 |---------|---------------|
@@ -237,7 +306,7 @@ Core dependencies (all installed automatically via pip):
 | scipy | 1.15 |
 | tqdm | 4.67 |
 
-> **conda users** — the easiest way to reproduce the exact tested environment:
+> **conda users** — to reproduce the tested environment:
 > ```bash
 > conda create -n scopetcr python=3.10
 > conda activate scopetcr
@@ -250,7 +319,7 @@ Core dependencies (all installed automatically via pip):
 
 ## Citation
 
-If you use ScopeTCR in your research, please cite:
+If you use SCoPE<sup>TCR</sup> in your research, please cite:
 
 > [Your paper citation here]
 
