@@ -251,16 +251,12 @@ def _render_results(fallback_sid: str, default_schemes: list):
     st.markdown("---")
     st.header("Results")
 
-    # ── UMAP plots (peptidome screen only) ─────────────────────────────────
-    if any(k in results["plots"] for k in ("umap_overview.png", "umap_publication.png")):
+    # ── UMAP plot (peptidome screen only) ──────────────────────────────────
+    if "umap_overview.png" in results["plots"]:
         st.subheader("UMAP Cluster Assignment")
-        umap_cols = st.columns(2)
-        if "umap_overview.png" in results["plots"]:
-            umap_cols[0].image(results["plots"]["umap_overview.png"],
-                               caption="UMAP Overview", use_container_width=True)
-        if "umap_publication.png" in results["plots"]:
-            umap_cols[1].image(results["plots"]["umap_publication.png"],
-                               caption="UMAP Publication", use_container_width=True)
+        st.image(results["plots"]["umap_overview.png"],
+                 caption="Query peptides on the training conformational landscape",
+                 use_container_width=True)
 
     # ── Mimic prioritisation plots ─────────────────────────────────────────
     scheme_keys = st.session_state.get("display_schemes", default_schemes)
@@ -410,11 +406,10 @@ def _collect_results(out_root: Path, sid: str, schemes: list) -> dict:
     """Collect all output files for display and download."""
     results = {"plots": {}, "csvs": {}, "assignments": None}
 
-    # UMAP plots
-    for name in ("umap_overview.png", "umap_publication.png"):
-        p = out_root / "umap_plots" / name
-        if p.exists():
-            results["plots"][name] = p.read_bytes()
+    # UMAP plot (written by the peptidome screen only)
+    p = out_root / "umap_plots" / "umap_overview.png"
+    if p.exists():
+        results["plots"]["umap_overview.png"] = p.read_bytes()
 
     # Per-scheme mimic prioritisation plots + region CSVs
     schemes_to_collect = schemes
