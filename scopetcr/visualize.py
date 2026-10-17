@@ -18,86 +18,14 @@ import scopetcr.utils as _utils
 from scopetcr.utils import (
     best_angular_known,
     get_cluster_color,
-    truncate_text,
 )
 
 
 # ============================================================
-# UMAP overview (standard)
+# UMAP overview (publication-quality rendering)
 # ============================================================
 
 def plot_umap_overview(
-    out_df: pd.DataFrame,
-    train_umap: np.ndarray,
-    umap_rows: np.ndarray,
-    medoids_xy=None,
-    out_path: Path = None,
-):
-    fig, ax = plt.subplots(figsize=(10, 8))
-    fig.patch.set_facecolor("white")
-
-    ax.scatter(train_umap[:, 0], train_umap[:, 1],
-               s=8, alpha=0.12, linewidths=0, color="#7f7f7f", zorder=1)
-
-    finite = np.isfinite(umap_rows).all(axis=1)
-    xy = umap_rows[finite]
-    df = out_df.loc[finite].copy()
-
-    if not df.empty:
-        uniq = sorted(df["assigned_cluster"].unique())
-        c2col = {c: get_cluster_color(c) for c in uniq}
-        handles, labels = [], []
-
-        for c in uniq:
-            mask = (df["assigned_cluster"] == c).values
-            ax.scatter(xy[mask, 0], xy[mask, 1],
-                       s=60, alpha=0.95, edgecolors="white", linewidths=0.6,
-                       c=c2col[c], zorder=3)
-            for (x, y), sid in zip(xy[mask], df.loc[mask, "structure_id"]):
-                ax.text(x, y, str(sid), fontsize=8, ha="left", va="bottom",
-                        alpha=0.9, zorder=4)
-
-            entries = [f"{sid} ({seq})" for sid, seq in
-                       zip(df.loc[mask, "structure_id"], df.loc[mask, "sequence"])]
-            if len(entries) > 3:
-                leg = f"Cluster {int(c)+1} ({entries[0]}, +{len(entries)-1} more)"
-            else:
-                leg = f"Cluster {int(c)+1} (" + ", ".join(entries) + ")"
-            handles.append(Line2D([0], [0], marker="o", linestyle="",
-                                  markersize=8, markerfacecolor=c2col[c],
-                                  markeredgecolor="white"))
-            labels.append(truncate_text(leg, 80))
-
-        if medoids_xy is not None:
-            for c in uniq:
-                try:
-                    x, y = medoids_xy[int(c)]
-                    ax.scatter([x], [y], s=90, marker="*",
-                               facecolors="white", edgecolors="black",
-                               linewidths=1.2, zorder=5)
-                except Exception:
-                    pass
-            handles.append(Line2D([0], [0], marker="*", linestyle="",
-                                  markersize=10, markeredgecolor="black",
-                                  markerfacecolor="white"))
-            labels.append("Cluster medoid")
-
-        ax.legend(handles, labels, loc="best", frameon=True, framealpha=0.96, fontsize=7)
-
-    ax.set_xlabel("UMAP 1"); ax.set_ylabel("UMAP 2")
-    ax.set_title("UMAP: New peptides over training landscape")
-    ax.grid(True, alpha=0.25, linestyle="--", linewidth=0.5)
-    plt.tight_layout()
-    if out_path:
-        plt.savefig(out_path, dpi=300, bbox_inches="tight")
-    plt.close()
-
-
-# ============================================================
-# Publication-quality UMAP
-# ============================================================
-
-def plot_umap_publication(
     out_df: pd.DataFrame,
     train_umap: np.ndarray,
     umap_rows: np.ndarray,
@@ -121,7 +49,6 @@ def plot_umap_publication(
                s=12, alpha=0.12, color="gray", zorder=1)
 
     finite = np.isfinite(umap_rows).all(axis=1)
-    xy = umap_rows[finite]
     df = out_df.loc[finite].copy()
 
     handles, labels = [], []
@@ -191,65 +118,7 @@ def plot_umap_publication(
     plt.close()
     plt.rcParams.update(plt.rcParamsDefault)
     if out_path:
-        print(f"[Plot] Saved publication UMAP → {out_path}")
-
-
-# ============================================================
-# Zoomed cluster UMAP (Pareto-gated)
-# ============================================================
-
-def plot_umap_zoom_pareto(
-    train_umap, train_labels, train_ids, train_seqs,
-    new_xy, new_seq,
-    best_idx, top_train_idxs,
-    top_blosum_scores, top_ang_dist, top_pareto_front,
-    out_path=None,
-):
-    fig, ax = plt.subplots(figsize=(6, 6))
-    mask = train_labels == best_idx
-    ax.scatter(train_umap[mask, 0], train_umap[mask, 1],
-               s=18, alpha=0.15, color="gray", zorder=1)
-
-    handles, labels = [], []
-    for i, idx in enumerate(top_train_idxs, start=1):
-        x, y = train_umap[idx]
-        ax.scatter(x, y, s=200, color="#d62728", edgecolors="black",
-                   linewidths=1, zorder=3)
-        ax.text(x, y, str(i), fontsize=13, fontweight="bold",
-                ha="center", va="center", zorder=4)
-
-        seq = train_seqs[idx]
-        handles.append(Line2D([0], [0], marker="o", linestyle="", markersize=8,
-                               markerfacecolor="#d62728", markeredgecolor="black"))
-        labels.append(
-            f"{i}: {seq} | C{int(train_labels[idx])+1} "
-            f"| PF{int(top_pareto_front[i-1])+1} "
-            f"| B:{int(top_blosum_scores[i-1])} "
-            f"| ang:{top_ang_dist[i-1]:.2f}"
-        )
-
-    color = get_cluster_color(best_idx)
-    if new_xy is not None:
-        ax.scatter(new_xy[0, 0], new_xy[0, 1], s=320, marker="*",
-                   color=color, edgecolors="black", linewidths=2, zorder=5)
-        handles.insert(0, Line2D([0], [0], marker="*", linestyle="",
-                                  markersize=14, markerfacecolor=color,
-                                  markeredgecolor="black"))
-        labels.insert(0, f"Target: {new_seq} | assigned C{best_idx+1}")
-
-    ax.legend(handles, labels, loc="best", frameon=True, framealpha=0.95,
-              fontsize=8, edgecolor="black")
-    ax.set_xlabel("UMAP 1", fontweight="bold")
-    ax.set_ylabel("UMAP 2", fontweight="bold")
-    ax.set_title(f"Pareto-gated mimicry — Cluster {best_idx+1}",
-                 fontsize=16, fontweight="bold")
-    ax.grid(False)
-    for spine in ax.spines.values():
-        spine.set_linewidth(2)
-    plt.tight_layout()
-    if out_path:
-        plt.savefig(out_path, dpi=300, bbox_inches="tight")
-    plt.close()
+        print(f"[Plot] Saved UMAP overview → {out_path}")
 
 
 # ============================================================

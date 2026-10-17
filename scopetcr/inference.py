@@ -45,7 +45,7 @@ from scopetcr.utils import (
 )
 from scopetcr.visualize import (
     plot_mimic_prioritisation,
-    plot_umap_publication,
+    plot_umap_overview,
 )
 
 ANG_TOL        = 1e-3   # angular tolerance for Pareto tie-breaking
@@ -664,7 +664,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     umap_arr = out_df[["umap_x","umap_y"]].to_numpy(dtype=float)
 
     if train_umap is not None and np.isfinite(umap_arr).any():
-        plot_umap_publication(
+        plot_umap_overview(
             out_df=out_df, train_umap=train_umap, umap_rows=umap_arr,
             medoids_xy=medoids_xy, medoid_seqs=medoid_seqs,
             out_path=plots_dir / "umap_overview.png",
