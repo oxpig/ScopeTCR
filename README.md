@@ -86,12 +86,6 @@ cd ScopeTCR
 pip install -e .
 ```
 
-For the web app, include the optional extra:
-
-```bash
-pip install -e ".[web]"
-```
-
 ---
 
 ## Quick start
@@ -137,19 +131,6 @@ scopetcr-score \
 ```
 
 The target is always scored against itself and drawn as the star at angular distance 0.
-
-### Web app
-
-```bash
-docker build -t scopetcr .
-docker run --rm --name scopetcr -p 8501:8501 scopetcr
-```
-
-Then open <http://localhost:8501>. The app offers both modes, exposes every threshold in the sidebar, and lets you download each region CSV. Running without Docker needs the `web` extra:
-
-```bash
-streamlit run app.py
-```
 
 ### Python API
 
@@ -277,11 +258,11 @@ Loading the UMAP model generates `artifacts/umap_refitted.pkl` (~130 MB) on firs
 ## Development
 
 ```bash
-pip install -e ".[web,dev]"
+pip install -e ".[dev]"
 pytest tests/ -v
 ```
 
-Tests run on every push and pull request across Python 3.10, 3.11 and 3.12. Most need no artifacts, since `score_custom` and the pure helpers work from structures alone.
+Tests run on every push and pull request across Python 3.10, 3.11 and 3.12. Most need no artifacts, since `score_custom` and the pure helpers work from structures alone. Interface tests are skipped unless the optional `web` extra is installed.
 
 ---
 
