@@ -72,6 +72,43 @@ The physicochemical scheme scores on a different scale and uses its own threshol
 
 ---
 
+## Source proteins
+
+ScopeTCR reports peptides, so every candidate is also mapped back to the human
+protein it comes from. A 9-mer is a sliding window over a protein sequence, so
+the source is recovered by scanning the reviewed human proteome (UniProt
+SwissProt, 20,418 entries) bundled inside the package. No artifacts and no
+network access are needed, and the scan costs about a second per run.
+
+Every candidate CSV gains five columns:
+
+| Column | Example | Meaning |
+|--------|---------|---------|
+| `source_gene` | `MLANA` | Gene symbol, semicolon-joined if several |
+| `source_uniprot` | `Q16655` | UniProt accession, in the same order |
+| `source_position` | `27` | 1-based start in the protein, in the same order |
+| `n_source_proteins` | `1` | Distinct proteins containing the peptide |
+| `proteome_match` | `yes` | Whether the peptide was found at all |
+
+About 96% of peptides come from exactly one protein. The rest occur across
+members of a paralog family, for example olfactory receptors, protocadherins
+or zinc fingers, and those rows carry a semicolon-joined list with
+`n_source_proteins` above 1. A peptide can also occur more than once inside a
+single protein, in which case it is reported once per protein at its first
+position.
+
+A companion file, `<sid>_peptide_protein_map.csv`, is written at the output
+root with one row per peptide/protein occurrence, for cases where the joined
+columns are not enough.
+
+**On `proteome_match`.** A peptide absent from the canonical reviewed proteome
+is not thereby proven foreign. It may be an isoform, a polymorphism, a
+post-translationally modified form, or an unreviewed entry. The column records
+the result of the lookup and deliberately stops short of asserting self versus
+non-self. Treat `no` as a prompt to check the origin, not as a conclusion.
+
+---
+
 ## Installation
 
 ```bash
@@ -208,6 +245,7 @@ score_custom(
 results/
 ├── new_assignments.csv                    # Cluster assignment + confidence per peptide
 ├── new_umap_coords.csv                    # UMAP coordinates
+├── <sid>_peptide_protein_map.csv          # One row per peptide/protein occurrence
 │
 ├── candidates_by_angular_distance/        # Always written, ranked by backbone similarity
 │   └── <sid>_candidates.csv
@@ -235,7 +273,7 @@ results/
     └── umap_overview.png                   # Query projected onto the training UMAP
 ```
 
-`scopetcr-score` writes the same per-scheme folders, without the UMAP plots or cluster assignments.
+`scopetcr-score` writes the same per-scheme folders and the peptide/protein map, without the UMAP plot or cluster assignments. Every candidate CSV, including each region split, carries the source-protein columns.
 
 The normalised plot expresses scores as a percentage of the query's self-score, using the weights of whichever scheme produced them, so a perfect self-match reads exactly 100%.
 
