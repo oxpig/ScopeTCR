@@ -43,6 +43,11 @@ from scopetcr.utils import (
     seqs_to_idx,
     tolerance_binned_ranks,
 )
+from scopetcr.provenance import (
+    PROVENANCE_COLUMNS,
+    annotate_peptides,
+    peptide_protein_map,
+)
 from scopetcr.visualize import (
     plot_mimic_prioritisation,
     plot_umap_overview,
@@ -96,7 +101,8 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
 
     keep = [c for c in [
         "train_structure", "train_sequence", "train_cluster_1based",
-        "angular_dist_to_query", blosum_col, "pareto_front_1based", "region"
+        "angular_dist_to_query", blosum_col, "pareto_front_1based", "region",
+        *PROVENANCE_COLUMNS,
     ] if c in df.columns]
 
     region_dir = out_root / output_subdir / sid
@@ -182,7 +188,8 @@ def _run_pareto_pipeline(df_all, seq, sid, out_root, known_xr,
     out_dir = out_root / output_subdir
     out_dir.mkdir(parents=True, exist_ok=True)
     keep = [c for c in ["train_structure","train_sequence","train_cluster_1based",
-                        "angular_dist_to_query", score_col,"pareto_front_1based","region"]
+                        "angular_dist_to_query", score_col,"pareto_front_1based","region",
+                        *PROVENANCE_COLUMNS]
             if c in sorted_df.columns]
     sorted_df[keep].to_csv(out_dir / f"{sid}_candidates.csv", index=False)
 
@@ -473,6 +480,17 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                 "weight_overlap":       denom,
             })
             df_all = df_all[np.isfinite(df_all["cb_sim"])].copy()
+
+            # Source-protein annotation, done once here so every scheme's copy
+            # of df_all carries it. Costs about a second, dominated by reading
+            # the proteome rather than by the number of peptides.
+            _progress(0.47, "Annotating candidates with source proteins…")
+            annotate_peptides(df_all, seq_col="train_sequence")
+            _n_self = (df_all["proteome_match"] == "yes").sum()
+            print(f"  Source proteins: {_n_self}/{len(df_all)} candidates "
+                  f"found in the human proteome")
+            peptide_protein_map(df_all["train_sequence"].unique()).to_csv(
+                out_root / f"{sid}_peptide_protein_map.csv", index=False)
 
             known_xr = KNOWN_XR_MAP.get(seq, [])
             print(f"  Sequence: {seq}  Assigned cluster: {best_idx+1}  "

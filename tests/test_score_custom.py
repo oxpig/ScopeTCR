@@ -208,3 +208,65 @@ def test_custom_angular_threshold_changes_assignment(tmp_path):
         assert near == 1
     finally:
         _utils.REGION_ANGULAR_THRESH = orig
+
+
+# ------------------------------------------------------------------ #
+# Source-protein annotation reaching the output
+# ------------------------------------------------------------------ #
+
+def test_provenance_columns_reach_region_csvs(tmp_path):
+    """Annotation is applied once upstream, so every region CSV must carry it."""
+    import pandas as pd
+    from scopetcr.provenance import PROVENANCE_COLUMNS
+
+    score_custom(target_pdb=TARGET, candidate_paths=[str(p) for p in CANDS],
+                 output_dir=tmp_path, blosum_scheme="standard", plot_dpi=50)
+
+    region_dir = (tmp_path / "candidates_pareto_blosum"
+                  / "region_split_with_plots" / TARGET.stem)
+    for region in _utils.REGION_NAMES:
+        cols = pd.read_csv(region_dir / f"{region}.csv").columns
+        for column in PROVENANCE_COLUMNS:
+            assert column in cols, f"{column} missing from {region}.csv"
+
+
+def test_provenance_columns_reach_every_scheme(tmp_path):
+    import pandas as pd
+    from scopetcr.provenance import PROVENANCE_COLUMNS
+
+    score_custom(target_pdb=TARGET, candidate_paths=[str(p) for p in CANDS],
+                 output_dir=tmp_path, blosum_scheme="all", plot_dpi=50)
+
+    for subdir in tmp_path.glob("candidates_pareto_*"):
+        csv = subdir / f"{TARGET.stem}_candidates.csv"
+        cols = pd.read_csv(csv).columns
+        for column in PROVENANCE_COLUMNS:
+            assert column in cols, f"{column} missing from {subdir.name}"
+
+
+def test_target_annotated_with_its_source_protein(tmp_path):
+    """AAGIGILTV is the MART-1 epitope and must resolve to MLANA."""
+    import pandas as pd
+
+    score_custom(target_pdb=TARGET, candidate_paths=[str(p) for p in CANDS],
+                 output_dir=tmp_path, blosum_scheme="standard", plot_dpi=50)
+
+    df = pd.read_csv(tmp_path / "candidates_pareto_blosum"
+                     / f"{TARGET.stem}_candidates.csv")
+    target_row = df[df.train_sequence == "AAGIGILTV"].iloc[0]
+    assert target_row.source_gene == "MLANA"
+    assert target_row.source_uniprot == "Q16655"
+    assert target_row.proteome_match == "yes"
+
+
+def test_side_mapping_file_written(tmp_path):
+    import pandas as pd
+
+    score_custom(target_pdb=TARGET, candidate_paths=[str(p) for p in CANDS],
+                 output_dir=tmp_path, blosum_scheme="standard", plot_dpi=50)
+
+    mapping = tmp_path / f"{TARGET.stem}_peptide_protein_map.csv"
+    assert mapping.exists()
+    df = pd.read_csv(mapping)
+    assert list(df.columns) == ["peptide", "uniprot", "gene", "position"]
+    assert "AAGIGILTV" in set(df.peptide)

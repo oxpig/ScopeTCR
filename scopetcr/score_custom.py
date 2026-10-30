@@ -37,6 +37,7 @@ from scopetcr.utils import (
     sasa_to_blosum_weights,
     seqs_to_idx,
 )
+from scopetcr.provenance import annotate_peptides, peptide_protein_map
 from scopetcr.inference import (
     BLOSUM_FLOOR,
     BLOSUM_SCHEMES,
@@ -265,6 +266,12 @@ def score_custom(target_pdb, candidate_paths, output_dir,
     _progress(0.35, "Computing angular distances and CB similarity")
     df_base   = build_candidate_table(target, candidates)
     cand_idx  = seqs_to_idx(df_base["train_sequence"].tolist())
+
+    # Source-protein annotation, done once so every scheme's copy inherits it.
+    _progress(0.38, "Annotating candidates with source proteins…")
+    annotate_peptides(df_base, seq_col="train_sequence")
+    peptide_protein_map(df_base["train_sequence"].unique()).to_csv(
+        out_root / f"{sid}_peptide_protein_map.csv", index=False)
 
     # User candidates are not basin-filtered, so they can sit well beyond the
     # 0.8 default used for peptidome screens. Widen the axis to fit them.

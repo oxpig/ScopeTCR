@@ -62,6 +62,11 @@ scopetcr-score = "scopetcr.score_custom:main"
 where = ["."]
 include = ["scopetcr*"]
 
+[tool.setuptools.package-data]
+# Reviewed human proteome, used to map peptides back to source proteins.
+# Shipped in the wheel so provenance needs no artifact bundle or network.
+scopetcr = ["data/*.fasta.gz"]
+
 [tool.black]
 line-length = 100
 

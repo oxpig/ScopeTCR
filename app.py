@@ -318,6 +318,16 @@ def _render_results(fallback_sid: str, default_schemes: list):
             mime="text/csv",
         )
 
+    if "peptide_protein_map" in results.get("csvs", {}):
+        st.download_button(
+            "⬇ Download peptide to source-protein map",
+            data=results["csvs"]["peptide_protein_map"],
+            file_name=f"{display_sid}_peptide_protein_map.csv",
+            mime="text/csv",
+            help="One row per peptide/protein occurrence, for peptides found in "
+                 "more than one protein.",
+        )
+
     for s in scheme_keys:
         if s not in results.get("csvs", {}):
             continue
@@ -444,6 +454,11 @@ def _collect_results(out_root: Path, sid: str, schemes: list) -> dict:
     asgn = out_root / "new_assignments.csv"
     if asgn.exists():
         results["assignments"] = asgn.read_bytes()
+
+    # Peptide to source-protein map (one row per occurrence)
+    prov = out_root / f"{sid}_peptide_protein_map.csv"
+    if prov.exists():
+        results["csvs"]["peptide_protein_map"] = prov.read_bytes()
 
     return results
 
