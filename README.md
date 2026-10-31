@@ -8,7 +8,7 @@ SCoPE<sup>TCR</sup> screens for peptides that could be mistaken for a target epi
 
 ## How it works
 
-![SCoPE-TCR pipeline: conformational clustering, candidate retrieval, dual-axis scoring and plausibility regions](scopetcr_figure.png)
+![SCoPE-TCR pipeline: conformational clustering, candidate retrieval, dual-axis scoring and priority regions](scopetcr_figure.png)
 
 <sub>[Vector version (PDF)](scopetcr.pdf) · [full-resolution PNG](scopetcr.png) for print and figure reuse.</sub>
 
@@ -20,9 +20,9 @@ At inference time a new peptide structure is:
 2. **Retrieved against** every cluster whose medoid lies within a backbone-similarity basin of `T_basin = 0.45` of the query's own medoid, capped between 5 and 15 clusters. Every peptide in those clusters becomes a candidate.
 3. **Scored** on two axes: angular distance to the query (backbone similarity) and a sequence score (BLOSUM62 by default).
 4. **Ranked** by Pareto non-dominated sorting, maximising sequence score while minimising angular distance.
-5. **Classified** into one of five plausibility regions.
+5. **Classified** into one of five cross reactive priority regions.
 
-Pareto ranking and the regions do different jobs. The region tells you *whether* to follow a candidate up; the Pareto front tells you *in what order* within that region.
+The region tells you whether to follow a candidate up; the Pareto front tells you in what order within that region.
 
 ---
 
@@ -33,7 +33,7 @@ Pareto ranking and the regions do different jobs. The region tells you *whether*
 | **Peptidome screen** | `scopetcr` | Screens the full HLA-A\*02:01 peptidome for candidates structurally similar to your target | Yes |
 | **Score your own candidates** | `scopetcr-score` | Scores a set of structures you supply against a target, skipping retrieval entirely | No |
 
-Use the screen to *discover* candidates. Use `scopetcr-score` when you already have a shortlist, for example peptides from an experimental assay, and want to place them on the same 2-D map. Both modes produce identical outputs: ranked CSVs, per-region CSVs and a plausibility plot.
+Use the screen to discover candidates. Use `scopetcr-score` when you already have a shortlist, for example peptides from an experimental assay, and want to place them on the same 2-D map. Both modes produce identical outputs: ranked CSVs, per-region CSVs and a priority plot.
 
 ---
 
@@ -56,7 +56,7 @@ TCR weights are adjustable with `--tcr_weights` (nine comma-separated values).
 
 ---
 
-## Plausibility regions
+## Priority regions
 
 Every candidate falls into exactly one of five regions, split by a single angular threshold and two sequence-score thresholds.
 

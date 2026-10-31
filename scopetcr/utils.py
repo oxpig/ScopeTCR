@@ -604,7 +604,7 @@ REGION_NAMES = [
 def classify_region(score: float, angular: float,
                     score_thresh: float = None, score_floor: float = None) -> str:
     """
-    Assign a candidate to one of five plausibility regions using a single
+    Assign a candidate to one of five priority regions using a single
     angular threshold.
 
       High_Priority       score >= thresh,          angular <= AT   (green)

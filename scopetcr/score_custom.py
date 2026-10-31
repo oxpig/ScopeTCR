@@ -7,7 +7,7 @@ target peptide structure, bypassing peptidome retrieval entirely.
 Unlike scopetcr.inference.run(), this mode needs no training artifacts. Every
 quantity (phi/psi angular distance, CB direction similarity, sequence score)
 is computed pairwise from the supplied PDBs, so a user can bring their own
-crystal or predicted structures and place them on the same 2-D plausibility
+crystal or predicted structures and place them on the same 2-D priority
 map used for peptidome screens.
 
 Entry point:  scopetcr.score_custom.score_custom()   (library usage)
