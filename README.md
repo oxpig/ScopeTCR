@@ -8,7 +8,7 @@ SCoPE<sup>TCR</sup> screens for peptides that could be mistaken for a target epi
 
 ## How it works
 
-![image1](scopetcr.pdf)
+![image1](scopetcr.png)
 
 9-mer peptides from a curated HLA-A\*02:01 structure database are clustered by the angular distance between their φ/ψ backbone dihedral angles. Each cluster's medoid conformation, together with UMAP embeddings, is published as a set of *artifacts*.
 
