@@ -8,9 +8,9 @@ SCoPE<sup>TCR</sup> screens for peptides that could be mistaken for a target epi
 
 ## How it works
 
-![SCoPE-TCR pipeline: conformational clustering, candidate retrieval, dual-axis scoring and plausibility regions](https://raw.githubusercontent.com/KingIfashe/ScopeTCR/main/scopetcr_figure.png)
+![SCoPE-TCR pipeline: conformational clustering, candidate retrieval, dual-axis scoring and plausibility regions](scopetcr_figure.png)
 
-<sub>[Vector version (PDF)](scopetcr.pdf) · [full-resolution PNG](scopetcr.png) — for print and figure reuse.</sub>
+<sub>[Vector version (PDF)](scopetcr.pdf) · [full-resolution PNG](scopetcr.png) for print and figure reuse.</sub>
 
 9-mer peptides from a curated HLA-A\*02:01 structure database are clustered by the angular distance between their φ/ψ backbone dihedral angles. Each cluster's medoid conformation, together with UMAP embeddings, is published as a set of *artifacts*.
 
