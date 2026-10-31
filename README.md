@@ -49,7 +49,7 @@ Use the screen to discover candidates. Use `scopetcr-score` when you already hav
 
 **Which should I use?**
 - Peptide-only PDB with no MHC: `--blosum standard` or `--blosum tcr`
-- Full pMHC complex: `--blosum sasa` adds structure-informed weighting
+- Full pMHC complex: `--blosum standard`, `--blosum tcr` or `--blosum sasa` adds structure-informed weighting
 - Unsure: leave the default and compare across schemes
 
 TCR weights are adjustable with `--tcr_weights` (nine comma-separated values).
