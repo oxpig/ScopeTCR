@@ -52,8 +52,11 @@ except Exception:
 # Page config
 # ──────────────────────────────────────────────────────────────────────────────
 
+_ICON = Path(__file__).resolve().parent / "assets" / "icon.png"
+
 st.set_page_config(
     page_title="ScopeTCR",
+    page_icon=str(_ICON) if _ICON.exists() else "🎯",
     layout="wide",
 )
 
