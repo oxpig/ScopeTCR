@@ -94,18 +94,20 @@ with st.sidebar:
             st.success("Using local artifacts")
 
     st.subheader("Sequence Scoring Scheme")
-    seq_schemes = st.multiselect(
-        "Schemes",
+    _seq_scheme = st.selectbox(
+        "Scheme",
         options=["Standard", "TCR facing weighted", "SASA"],
-        default=["Standard", "TCR facing weighted", "SASA"],
+        index=0,
         help=(
             "**Standard**: uniform BLOSUM62\n\n"
             "**TCR facing weighted**: P4–P7 upweighted, anchor positions zeroed\n\n"
             "**SASA**: solvent-exposure weighted (needs full pMHC complex)"
         ),
     )
-    if not seq_schemes:
-        st.warning("Select at least one sequence scoring scheme.")
+    # Kept as a list so the downstream result collection and display code,
+    # which iterates over schemes, works unchanged.
+    seq_schemes = [_seq_scheme]
+
     if "SASA" in seq_schemes:
         st.info(
             "SASA scheme works best with the full pMHC complex (all chains). "
