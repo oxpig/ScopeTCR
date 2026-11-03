@@ -52,7 +52,7 @@ except Exception:
 # Page config
 # ──────────────────────────────────────────────────────────────────────────────
 
-_ICON = Path(__file__).resolve().parent / "assets" / "icon.png"
+_ICON = Path(__file__).resolve().parent / "assets" / "icon3.png"
 
 st.set_page_config(
     page_title="ScopeTCR",
