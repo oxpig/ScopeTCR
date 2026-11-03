@@ -11,6 +11,12 @@ COPY . .
 
 RUN pip install --no-cache-dir ".[web]"
 
+# Streamlit's index.html hard-references ./favicon.png from its static dir, so
+# replace that file directly. page_icon alone is applied client-side after the
+# websocket connects and does not control the first paint.
+RUN cp /app/assets/icon3.png \
+    "$(python -c 'import os, streamlit; print(os.path.dirname(streamlit.__file__))')/static/favicon.png"
+
 ENV NUMBA_NUM_THREADS=1
 ENV SCOPETCR_ARTIFACTS_DIR=/app/artifacts
 
