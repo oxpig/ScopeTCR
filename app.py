@@ -54,9 +54,17 @@ except Exception:
 
 _ICON = Path(__file__).resolve().parent / "assets" / "icon3.png"
 
+# Pass a decoded image rather than a path string: Streamlit interprets a bare
+# string as an emoji / Material icon first, and silently keeps its own favicon.
+try:
+    from PIL import Image as _PILImage
+    _PAGE_ICON = _PILImage.open(_ICON) if _ICON.exists() else "🎯"
+except Exception:
+    _PAGE_ICON = str(_ICON) if _ICON.exists() else "🎯"
+
 st.set_page_config(
     page_title="ScopeTCR",
-    page_icon=str(_ICON) if _ICON.exists() else "🎯",
+    page_icon=_PAGE_ICON,
     layout="wide",
 )
 
