@@ -63,7 +63,7 @@ except Exception:
     _PAGE_ICON = str(_ICON) if _ICON.exists() else "🎯"
 
 st.set_page_config(
-    page_title="ScopeTCR",
+    page_title="SCoPETCR",
     page_icon=_PAGE_ICON,
     layout="wide",
 )
@@ -480,9 +480,9 @@ def _collect_results(out_root: Path, sid: str, schemes: list) -> dict:
 # Main UI
 # ──────────────────────────────────────────────────────────────────────────────
 
-st.title("ScopeTCR")
+st.title("SCoPETCR")
 st.markdown(
-    "**Structural Clusterer of Peptide Epitopes for T Cell Receptor Cross-reactivity Screening.**  \n"
+    "**Structure-Based Classifier of Peptide Epitopes for T Cell Receptor Cross-reactivity Screening.**  \n"
     "Configure parameters in the sidebar, then choose a mode below."
 )
 
