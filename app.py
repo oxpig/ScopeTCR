@@ -10,6 +10,7 @@ import os
 # Numba's default workqueue threading layer is not thread-safe in that context.
 os.environ.setdefault("NUMBA_NUM_THREADS", "1")
 
+import base64
 import io
 import shutil
 import tempfile
@@ -477,10 +478,69 @@ def _collect_results(out_root: Path, sid: str, schemes: list) -> dict:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
+# Wordmark
+# ──────────────────────────────────────────────────────────────────────────────
+
+_ASSETS = Path(__file__).resolve().parent / "assets"
+_WORDMARK_PX = 340          # rendered width; the art is 1000 px wide for retina
+_WORDMARK_RATIO = "1000 / 212"
+
+
+@st.cache_data(show_spinner=False)
+def _data_uri(path: str) -> str:
+    return "data:image/png;base64," + base64.b64encode(Path(path).read_bytes()).decode()
+
+
+def _wordmark_html() -> str:
+    """The lettermark, standing in for the page heading.
+
+    The mark is drawn in near-black and would vanish against a dark theme, but
+    neither signal available here can say which theme is painted: the browser's
+    prefers-color-scheme misses a theme picked from Streamlit's own menu, and
+    Streamlit does not rerun the script on that change, so st.context.theme
+    goes stale too. Both were tried and both got it wrong.
+
+    So the colour is not chosen at all. The letterforms are an alpha mask
+    filled with currentColor, which is whatever Streamlit is already using for
+    text, and the ribbons inside the scope are a separate overlay that keeps
+    their own colours. A theme change repaints the text colour, and the mark
+    follows it in the same frame. The art is inlined because the app is served
+    without static file hosting.
+    """
+    ink = _ASSETS / "wordmark_ink.png"
+    struct = _ASSETS / "wordmark_struct.png"
+    if not (ink.exists() and struct.exists()):
+        return "<h1>SCoPE<sup>TCR</sup></h1>"
+    mask = f'url("{_data_uri(str(ink))}")'
+    # !important throughout: Streamlit pads every h1 generously and sets a
+    # line-height on it, which under artwork left a lopsided gap (20 px above
+    # the mark, 68 px below) plus a 53 px empty line box after the last child.
+    return f"""
+<style>
+  .scope-wordmark {{ margin: 0 !important; padding: 0.3rem 0 1rem !important;
+                     line-height: 0 !important; }}
+  .scope-wordmark .wm {{ position: relative; display: block;
+                         width: {_WORDMARK_PX}px; max-width: 100%;
+                         aspect-ratio: {_WORDMARK_RATIO}; }}
+  .scope-wordmark .wm-struct {{ position: absolute; inset: 0; display: block;
+                                width: 100%; height: 100%; }}
+  .scope-wordmark .wm-ink {{ position: absolute; inset: 0;
+                             background-color: currentColor;
+                             -webkit-mask-image: {mask}; mask-image: {mask};
+                             -webkit-mask-size: 100% 100%; mask-size: 100% 100%;
+                             -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }}
+</style>
+<h1 class="scope-wordmark" aria-label="SCoPE TCR"><span class="wm"
+  ><img class="wm-struct" src="{_data_uri(str(struct))}" alt=""
+  ><span class="wm-ink"></span></span></h1>
+"""
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # Main UI
 # ──────────────────────────────────────────────────────────────────────────────
 
-st.title("SCoPETCR")
+st.markdown(_wordmark_html(), unsafe_allow_html=True)
 st.markdown(
     "**Structure-Based Classifier of Peptide Epitopes for T Cell Receptor Cross-reactivity Screening.**  \n"
     "Configure parameters in the sidebar, then choose a mode below."
