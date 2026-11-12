@@ -1,0 +1,20 @@
+# Deployment configuration for the hosted interface.
+#
+# The app is served behind a reverse proxy at the hostnames below. Streamlit
+# validates the websocket Origin header against the Host header before
+# accepting a connection, and with server.enableCORS on its default of true the
+# fallback allowlist is only localhost and the machine's own addresses. When the
+# proxy does not preserve the external Host, a browser handshake arrives as
+# origin=https://scope-tcr.opig.stats.ox.ac.uk against host=localhost:8501 and
+# Streamlit refuses it with 403, logging:
+#
+#   Rejecting WebSocket connection with disallowed Origin or Host header
+#
+# Listing the public hostnames here allows them explicitly. Localhost is always
+# permitted, so local runs are unaffected, and XSRF protection stays enabled.
+
+[server]
+corsAllowedOrigins = [
+  "https://scope-tcr.opig.stats.ox.ac.uk",
+  "https://scope-tcr.dev.opig.stats.ox.ac.uk",
+]
