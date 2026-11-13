@@ -246,13 +246,6 @@ def _render_results(fallback_sid: str, default_schemes: list):
     st.markdown("---")
     st.header("Results")
 
-    # ── UMAP plot (peptidome screen only) ──────────────────────────────────
-    if "umap_overview.png" in results["plots"]:
-        st.subheader("UMAP Cluster Assignment")
-        st.image(results["plots"]["umap_overview.png"],
-                 caption="Query peptides on the training conformational landscape",
-                 use_container_width=True)
-
     # ── Mimic prioritisation plots ─────────────────────────────────────────
     scheme_keys = st.session_state.get("display_schemes", default_schemes)
     scheme_plot_keys = [s for s in scheme_keys if f"mimic_prioritisation_{s}" in results["plots"]]
@@ -293,6 +286,19 @@ def _render_results(fallback_sid: str, default_schemes: list):
                 if img_key in results["plots"]:
                     cols[j].image(results["plots"][img_key], caption=caption,
                                   use_container_width=True)
+
+    # ── UMAP plot (peptidome screen only) ──────────────────────────────────
+    # Rendered in one half of a two-column row so it matches the width of a
+    # single mimic prioritisation plot above; full width made it dominate the
+    # page. The two figures are 12x9 and 13x10, so the heights line up too.
+    if "umap_overview.png" in results["plots"]:
+        st.subheader("UMAP Cluster Assignment")
+        umap_cols = st.columns(2)
+        umap_cols[0].image(
+            results["plots"]["umap_overview.png"],
+            caption="Query peptides on the training conformational landscape",
+            use_container_width=True,
+        )
 
     # ── CSV downloads ──────────────────────────────────────────────────────
     st.subheader("Download Results")
