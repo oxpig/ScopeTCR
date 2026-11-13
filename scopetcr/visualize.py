@@ -248,7 +248,6 @@ def plot_mimic_prioritisation(
 
     _norm_suffix = " (% of self-score)" if score_normalise is not None else ""
     blosum_label = (
-        "Physicochemical Score (Atchley 5-factor)"                    if "physchem" in blosum_col.lower() else
         f"BLOSUM62 (SASA-weighted){_norm_suffix}"                     if "sasa"     in blosum_col.lower() else
         f"BLOSUM62 (TCR-weighted){_norm_suffix}"                      if "tcr"      in blosum_col.lower() else
         f"BLOSUM62 Score{_norm_suffix}"

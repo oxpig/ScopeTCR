@@ -25,7 +25,6 @@ from scopetcr.utils import (
     best_angular_known,
     blosum_score_batch,
     blosum_score_position_specific_batch,
-    physicochemical_score_batch,
     build_36d_features,
     _cb_dir_in_local_frame,
     classify_region,
@@ -57,19 +56,18 @@ ANG_TOL        = 1e-3   # angular tolerance for Pareto tie-breaking
 T_BASIN        = 0.45   # backbone-similarity basin radius (for candidate selection)
 MIN_CLUSTERS   = 5
 MAX_CLUSTERS   = 15
-BLOSUM_FLOOR   = 15     # gate for standard / TCR / SASA / physchem Pareto
+BLOSUM_FLOOR   = 15     # gate for standard / TCR / SASA Pareto
 
 # Valid scoring scheme names (used in CLI --blosum flag)
-BLOSUM_SCHEMES = ("standard", "tcr", "sasa", "physchem", "all")
-_BLOSUM_INDIVIDUAL = frozenset(("standard", "tcr", "sasa", "physchem"))
+BLOSUM_SCHEMES = ("standard", "tcr", "sasa", "all")
+_BLOSUM_INDIVIDUAL = frozenset(("standard", "tcr", "sasa"))
 BLOSUM_SCHEME_HELP = (
     "Which scoring scheme to use for candidate ranking. "
     "Choices: "
     "'standard'  — uniform BLOSUM62; "
     "'tcr'       — TCR-facing position weights (P4-P6 upweighted, anchors zeroed); "
     "'sasa'      — per-structure SASA-relative weights (exposed positions upweighted); "
-    "'physchem'  — Atchley (2005) 5-factor physicochemical similarity, SASA-weighted; "
-    "'all'       — run all four schemes. "
+    "'all'       — run all three schemes. "
     "Default: all"
 )
 
@@ -306,7 +304,7 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     input_dir       : str | Path    Directory containing new 9-mer PDB files.
     artifacts_dir   : str | Path    Training artifacts directory.
     output_dir      : str | Path    Root directory for all outputs.
-    blosum_scheme   : str | set     One of 'standard', 'tcr', 'sasa', 'physchem', 'all',
+    blosum_scheme   : str | set     One of 'standard', 'tcr', 'sasa', 'all',
                                     or a set/list of individual scheme names to run selectively.
     tcr_weights     : (9,) float32  Per-position weights for TCR scheme.
                                     Defaults to TCR_FACING_WEIGHTS if None.
@@ -346,7 +344,6 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
     run_standard = "standard" in _schemes
     run_tcr      = "tcr"      in _schemes
     run_sasa     = "sasa"     in _schemes
-    run_physchem = "physchem" in _schemes
 
     print(f"[ScopeTCR] Schemes: {', '.join(sorted(_schemes))}")
     artifacts = Path(artifacts_dir)
@@ -586,36 +583,6 @@ def run(input_dir, artifacts_dir, output_dir, blosum_scheme: str = "all",
                     pareto_key="pareto_front_sasa_gated",
                     plot_dpi=plot_dpi,
                     self_score=query_self_score(seq, sasa_w),
-                )
-
-            # ==============================================================
-            # 5. Physicochemical (Atchley factor) scoring — anchor-zeroed uniform
-            # ==============================================================
-            if run_physchem:
-                _progress(0.87, "Scoring with Atchley physicochemical factors…")
-                # Fixed weights: uniform across all positions except HLA anchors
-                # P2 and P9 (index 1, 8) zeroed — they are buried in the MHC groove
-                # and do not contact the TCR.
-                _PHYSCHEM_WEIGHTS = np.array(
-                    [1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0], dtype=np.float32
-                )
-
-                df_physchem = df_all.copy()
-                df_physchem["physchem_score"] = physicochemical_score_batch(
-                    seq, train_seqs_idx[idxs], _PHYSCHEM_WEIGHTS
-                )
-
-                _run_pareto_pipeline(
-                    df_physchem, seq, sid, out_root, known_xr,
-                    score_col="physchem_score",
-                    floor=utils.REGION_PHYSCHEM_FLOOR,
-                    output_subdir="candidates_pareto_physchem",
-                    pareto_key="pareto_front_physchem_gated",
-                    plot_dpi=plot_dpi,
-                    score_thresh=utils.REGION_PHYSCHEM_THRESH,
-                    score_floor=utils.REGION_PHYSCHEM_FLOOR,
-                    y_lim=(-30, 38),
-                    # physchem uses Atchley factors, not BLOSUM self-score — no normalisation
                 )
 
             # ==============================================================

@@ -13,7 +13,7 @@ Library usage::
         input_dir="path/to/new_pdbs/",
         artifacts_dir="path/to/artifacts/",   # or None to auto-download
         output_dir="path/to/results/",
-        blosum_scheme="tcr",   # 'standard' | 'tcr' | 'sasa' | 'physchem' | 'all'
+        blosum_scheme="tcr",   # 'standard' | 'tcr' | 'sasa' | 'all'
     )
 
 CLI usage (after ``pip install scopetcr``)::

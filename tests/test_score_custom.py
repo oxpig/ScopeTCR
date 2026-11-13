@@ -169,7 +169,7 @@ def test_every_candidate_assigned_exactly_one_region(tmp_path):
 def test_all_schemes_run(tmp_path):
     res = score_custom(target_pdb=TARGET, candidate_paths=[str(p) for p in CANDS],
                        output_dir=tmp_path, blosum_scheme="all", plot_dpi=50)
-    assert set(res["results"]) == {"standard", "tcr", "sasa", "physchem"}
+    assert set(res["results"]) == {"standard", "tcr", "sasa"}
 
 
 def test_scheme_set_accepted_like_run(tmp_path):

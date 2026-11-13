@@ -117,78 +117,6 @@ TCR_FACING_WEIGHTS = np.array(
 )
 
 
-# ============================================================
-# Atchley physicochemical factors
-# ============================================================
-# Five principal components of 494 physicochemical AA properties.
-# Source: Atchley et al. (2005) PNAS 102(18):6395-6400.
-# F1: polarity / charge; F2: secondary structure propensity;
-# F3: molecular volume; F4: codon diversity; F5: electrostatic charge.
-_ATCHLEY_RAW = {
-    "A": (-0.591, -1.302, -0.733,  1.570, -0.146),
-    "C": (-1.343,  0.465, -0.862, -1.020, -0.255),
-    "D": ( 1.050,  0.302, -3.656, -0.259, -1.771),
-    "E": ( 1.357, -1.453,  1.477,  0.113, -0.837),
-    "F": (-1.006, -0.590,  1.891, -0.397,  0.412),
-    "G": (-0.384,  1.652,  1.330,  1.045,  2.064),
-    "H": ( 0.336, -0.417, -1.673, -1.474, -0.078),
-    "I": (-1.239, -0.547,  2.131,  0.393,  0.816),
-    "K": ( 1.831, -0.561,  0.533, -0.277,  1.648),
-    "L": (-1.019, -0.987, -1.505,  1.266, -0.912),
-    "M": (-0.663, -1.524,  2.219, -1.005,  1.212),
-    "N": ( 0.945,  0.828,  1.299, -0.169,  0.933),
-    "P": ( 0.189,  2.081, -1.628,  0.421, -1.392),
-    "Q": ( 0.931, -0.179, -3.005, -0.503, -1.853),
-    "R": ( 1.538, -0.055,  1.502,  0.440,  2.897),
-    "S": (-0.228,  1.399, -4.760,  0.670, -2.647),
-    "T": (-0.032,  0.326,  2.213,  0.908,  1.313),
-    "V": (-1.337, -0.279, -0.544,  1.242, -1.262),
-    "W": (-0.595,  0.009,  0.672, -2.128, -0.184),
-    "Y": ( 0.260,  0.830,  3.097, -0.838,  1.512),
-}
-
-# (26, 5) float32 — indexed by uppercase ASCII offset; unknowns → zeros
-ATCHLEY_MATRIX = np.zeros((26, 5), dtype=np.float32)
-for _aa, _fac in _ATCHLEY_RAW.items():
-    ATCHLEY_MATRIX[ord(_aa) - _ORD_A] = _fac
-
-# (26, 26) float32 — precomputed pairwise Euclidean distances in Atchley space
-_diff = ATCHLEY_MATRIX[:, None, :] - ATCHLEY_MATRIX[None, :, :]   # (26,26,5)
-ATCHLEY_DIST_MATRIX = np.sqrt((_diff ** 2).sum(axis=-1)).astype(np.float32)
-
-# Scaling constants: map distance → score so that identical AAs score ~5
-# (close to median BLOSUM62 diagonal) and max-distance AAs score ~ -4.
-_ATCHLEY_MAX_DIST = float(ATCHLEY_DIST_MATRIX.max())
-ATCHLEY_SCORE_OFFSET = 5.0
-ATCHLEY_SCORE_SCALE  = 9.0 / max(_ATCHLEY_MAX_DIST, 1e-6)   # ~1.3
-
-
-def physicochemical_score_batch(
-    query_seq: str, train_idx: np.ndarray, weights: np.ndarray
-) -> np.ndarray:
-    """
-    Vectorised position-weighted physicochemical similarity score using
-    Atchley (2005) 5-factor representation.
-
-    Per-position score = ATCHLEY_SCORE_OFFSET - ATCHLEY_SCORE_SCALE * d(a, b),
-    where d is the Euclidean distance in 5-D Atchley space.
-    Identical residues score ~5; maximally different residues score ~ -4.
-
-    Parameters
-    ----------
-    query_seq  : str             9-mer query sequence.
-    train_idx  : (N, 9) int32    Pre-computed AA index array from seqs_to_idx().
-    weights    : (9,) float32    Per-position weights (same convention as BLOSUM schemes).
-
-    Returns
-    -------
-    (N,) float32 array of weighted physicochemical scores.
-    """
-    q_idx = np.frombuffer(query_seq.upper().encode("ascii"), dtype=np.uint8) - _ORD_A
-    dist  = ATCHLEY_DIST_MATRIX[q_idx, train_idx]                  # (N, 9)
-    raw   = ATCHLEY_SCORE_OFFSET - ATCHLEY_SCORE_SCALE * dist      # (N, 9)
-    return (raw * weights[np.newaxis, :]).sum(axis=1).astype(np.float32)
-
 # Max accessible surface area per AA (Tien et al. 2013, GXG tripeptide)
 MAX_ASA = {
     "A": 129.0, "R": 274.0, "N": 195.0, "D": 193.0, "C": 167.0,
@@ -226,10 +154,6 @@ KNOWN_XR_MAP = {
 REGION_BLOSUM_THRESH      = 20
 REGION_ANGULAR_THRESH     = 0.30
 REGION_BLOSUM_FLOOR       = 15
-
-# Physchem (Atchley) score thresholds — range is ~-28 to +35 (7 active positions × [-4, +5])
-REGION_PHYSCHEM_THRESH    = 20
-REGION_PHYSCHEM_FLOOR     = 10
 
 
 # ============================================================

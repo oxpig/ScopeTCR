@@ -44,8 +44,7 @@ Use the screen to discover candidates. Use `scopetcr-score` when you already hav
 | `--blosum standard` | Uniform BLOSUM62 | Every position weighted equally |
 | `--blosum tcr` | TCR-facing weights | P4–P6 upweighted 2.0×, P7 1.5×, P8 0.8×, P3 0.4×, anchors P2/P9 zeroed |
 | `--blosum sasa` | SASA-relative weights | Solvent-exposed positions upweighted 2.0×. Needs the full pMHC complex. |
-| `--blosum physchem` | Atchley physicochemical | 5-factor property similarity rather than evolutionary substitution rates |
-| `--blosum all` | All four *(default)* | Runs every scheme, one output folder each |
+| `--blosum all` | All three *(default)* | Runs every scheme, one output folder each |
 
 **Which should I use?**
 - Peptide-only PDB with no MHC: `--blosum standard` or `--blosum tcr`
@@ -69,8 +68,6 @@ Every candidate falls into exactly one of five regions, split by a single angula
 | **Low Priority** | grey | Neither sequence nor backbone is similar | score < 20, angular > 0.30 |
 
 The sequence-score floor of 15 gates entry into Pareto ranking, not entry into the output. Candidates below it are still written to the Chemically Weak and Low Priority CSVs so nothing is silently discarded, they are simply not competitively ranked.
-
-The physicochemical scheme scores on a different scale and uses its own thresholds (20 and 10).
 
 ---
 
@@ -209,7 +206,7 @@ score_custom(
 | `--input_dir` | *(required)* | Directory of 9-mer pMHC PDB files |
 | `--output_dir` | *(required)* | Root directory for all outputs |
 | `--artifacts` | auto-download | Path to a training artifacts directory |
-| `--blosum` | `all` | `standard`, `tcr`, `sasa`, `physchem` or `all` |
+| `--blosum` | `all` | `standard`, `tcr`, `sasa` or `all` |
 | `--blosum_thresh` | `20.0` | Min sequence score for the High Priority region |
 | `--blosum_floor` | `15.0` | Min sequence score to enter Pareto ranking |
 | `--angular_thresh` | `0.30` | Angular boundary between High and Moderate Priority |
@@ -269,7 +266,6 @@ results/
 ├── candidates_pareto_tcr_weighted/        # --blosum tcr (or all)
 ├── candidates_pareto_sasa_weighted/       # --blosum sasa (or all)
 │   └── <sid>_sasa_weights.json            #   per-position SASA values
-├── candidates_pareto_physchem/            # --blosum physchem (or all)
 │
 └── umap_plots/
     └── umap_overview.png                   # Query projected onto the training UMAP

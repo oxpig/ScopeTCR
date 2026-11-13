@@ -26,7 +26,6 @@ from scopetcr.utils import (
     angular_distance_between_two,
     blosum_score_batch,
     blosum_score_position_specific_batch,
-    physicochemical_score_batch,
     _cb_dir_in_local_frame,
     compute_peptide_sasa,
     compute_relative_sasa,
@@ -49,8 +48,6 @@ _PARSER = PDB.PDBParser(QUIET=True)
 
 # Same position weights as the peptidome screen (inference.run)
 _CB_POS_WEIGHTS   = np.array([0.25, 0.0, 0.25, 1.0, 1.0, 1.0, 1.0, 0.75, 0.0],
-                             dtype=np.float32)
-_PHYSCHEM_WEIGHTS = np.array([1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0],
                              dtype=np.float32)
 
 PDB_SUFFIXES = (".pdb", ".ent")
@@ -173,8 +170,6 @@ def _scheme_weights(target, scheme, tcr_weights=None):
     if scheme == "tcr":
         return (TCR_FACING_WEIGHTS if tcr_weights is None
                 else np.asarray(tcr_weights, dtype=np.float32))
-    if scheme == "physchem":
-        return _PHYSCHEM_WEIGHTS
     if scheme == "sasa":
         sasa_abs = compute_peptide_sasa(target["structure"], target["residues"])
         return sasa_to_blosum_weights(compute_relative_sasa(sasa_abs, target["seq"]))
@@ -185,7 +180,6 @@ _SCHEME_SPEC = {
     "standard": ("blosum_score",          "candidates_pareto_blosum",          "pareto_front_gated"),
     "tcr":      ("blosum_tcr_weighted",   "candidates_pareto_tcr_weighted",    "pareto_front_tcr_gated"),
     "sasa":     ("blosum_sasa_weighted",  "candidates_pareto_sasa_weighted",   "pareto_front_sasa_gated"),
-    "physchem": ("physchem_score",        "candidates_pareto_physchem",        "pareto_front_physchem_gated"),
 }
 
 
@@ -203,7 +197,7 @@ def score_custom(target_pdb, candidate_paths, output_dir,
     candidate_paths : list of PDB files and/or directories of PDBs.
     output_dir      : directory for CSVs and plots.
     blosum_scheme   : one of BLOSUM_SCHEMES ('standard', 'tcr', 'sasa',
-                      'physchem', 'all'), or an iterable of them.
+                      'all'), or an iterable of them.
     known_xr        : sequences to ring as known cross-reactive peptides.
 
     The target is always scored against itself and drawn as the star.
@@ -293,20 +287,13 @@ def score_custom(target_pdb, candidate_paths, output_dir,
         if scheme == "standard":
             df[score_col] = blosum_score_batch(target["seq"], cand_idx)
             scheme_self_score = self_score
-        elif scheme == "physchem":
-            df[score_col] = physicochemical_score_batch(
-                target["seq"], cand_idx, _scheme_weights(target, scheme))
-            # Atchley factors are not a BLOSUM62 self-score, so no normalised
-            # plot is produced, matching inference.run().
-            scheme_self_score = None
         else:
             w = _scheme_weights(target, scheme, tcr_weights)
             df[score_col] = blosum_score_position_specific_batch(
                 target["seq"], cand_idx, w)
             scheme_self_score = query_self_score(target["seq"], w)
 
-        floor = (utils.REGION_PHYSCHEM_FLOOR if scheme == "physchem"
-                 else (BLOSUM_FLOOR if score_floor is None else score_floor))
+        floor = BLOSUM_FLOOR if score_floor is None else score_floor
 
         results[scheme] = _run_pareto_pipeline(
             df, target["seq"], sid, out_root, known_xr or [],

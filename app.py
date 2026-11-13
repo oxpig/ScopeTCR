@@ -138,22 +138,6 @@ with st.sidebar:
         except ValueError:
             st.error("TCR weights must be numbers, e.g. 0,0,0.4,2,2,2,1.5,0.8,0")
 
-    st.subheader("Physicochemical Scoring")
-    run_physchem = st.checkbox(
-        "Run Physchem scoring (experimental)",
-        value=False,
-        help=(
-            "Atchley 5-factor physicochemical similarity. "
-            "Scores chemical distance in property space rather than evolutionary substitution rates. "
-            "Anchor positions P2 and P9 are zeroed. No full complex needed."
-        ),
-    )
-    if run_physchem:
-        st.info(
-            "Physchem scores Atchley 5-factor physicochemical similarity across all positions "
-            "except the HLA anchors (P2, P9). No structure beyond the backbone is needed.",
-        )
-
     # Build the set of internal scheme names to pass to scopetcr_run().
     _SEQ_SCHEME_INTERNAL = {
         "Standard":            "standard",
@@ -161,8 +145,6 @@ with st.sidebar:
         "SASA":                "sasa",
     }
     _selected_internal = {_SEQ_SCHEME_INTERNAL[s] for s in seq_schemes}
-    if run_physchem:
-        _selected_internal.add("physchem")
     blosum_scheme_internal = _selected_internal if _selected_internal else {"standard"}
 
     _BLOSUM_DEFAULTS = {"blosum_thresh": 20.0, "blosum_floor": 15.0}
@@ -248,7 +230,6 @@ SCHEME_SUBDIRS = {
     "Standard":            "candidates_pareto_blosum",
     "TCR facing weighted": "candidates_pareto_tcr_weighted",
     "SASA":                "candidates_pareto_sasa_weighted",
-    "Physchem":            "candidates_pareto_physchem",
 }
 
 
@@ -302,7 +283,7 @@ def _render_results(fallback_sid: str, default_schemes: list):
         for i in range(0, len(scheme_plot_keys), 2):
             cols = st.columns(2)
             for j, s in enumerate(scheme_plot_keys[i: i + 2]):
-                label = "Physicochemical (Physchem)" if s == "Physchem" else f"{s} BLOSUM62"
+                label = f"{s} BLOSUM62"
                 norm_key = f"mimic_prioritisation_{s}_normalised"
                 raw_key  = f"mimic_prioritisation_{s}"
                 if use_normalised and norm_key in results["plots"]:
@@ -348,7 +329,7 @@ def _render_results(fallback_sid: str, default_schemes: list):
         scheme_csvs = results["csvs"][s]
         if not scheme_csvs:
             continue
-        scheme_label = "PHYSICOCHEMICAL (PHYSCHEM)" if s == "Physchem" else f"{s.upper()} BLOSUM62"
+        scheme_label = f"{s.upper()} BLOSUM62"
         st.markdown(f"**{scheme_label}:**")
 
         all_key = f"{s}_all"
@@ -593,7 +574,7 @@ if uploaded is not None:
     st.success(f"Valid 9-mer detected. sequence: **{seq}**")
 
     thresholds_valid = blosum_floor <= blosum_thresh
-    schemes_valid = bool(seq_schemes) or run_physchem
+    schemes_valid = bool(seq_schemes)
     run_btn = st.button("Run ScopeTCR", type="primary", use_container_width=True,
                         disabled=not (thresholds_valid and schemes_valid))
 
@@ -645,7 +626,7 @@ if uploaded is not None:
 
                     progress_bar.empty()
                     status_text.empty()
-                    _display_schemes = list(seq_schemes) + (["Physchem"] if run_physchem else [])
+                    _display_schemes = list(seq_schemes)
                     st.session_state["results"] = _collect_results(output_dir, sid, _display_schemes)
                     st.session_state["display_schemes"] = _display_schemes
                     st.session_state["log"]     = log_buf.getvalue()
@@ -661,7 +642,7 @@ if uploaded is not None:
                 shutil.rmtree(tmpdir, ignore_errors=True)
 
         # ── Display results ────────────────────────────────────────────────────
-        _render_results(sid, list(seq_schemes) + (["Physchem"] if run_physchem else []))
+        _render_results(sid, list(seq_schemes))
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -733,7 +714,7 @@ if mode == MODE_CUSTOM:
         )
 
         thresholds_valid = blosum_floor <= blosum_thresh
-        schemes_valid = bool(seq_schemes) or run_physchem
+        schemes_valid = bool(seq_schemes)
         run_btn = st.button("Score candidates", type="primary", use_container_width=True,
                             disabled=not (thresholds_valid and schemes_valid))
 
@@ -782,7 +763,7 @@ if mode == MODE_CUSTOM:
 
                         progress_bar.empty()
                         status_text.empty()
-                        _display_schemes = list(seq_schemes) + (["Physchem"] if run_physchem else [])
+                        _display_schemes = list(seq_schemes)
                         st.session_state["results"] = _collect_results(output_dir, sid, _display_schemes)
                         st.session_state["display_schemes"] = _display_schemes
                         st.session_state["log"] = log_buf.getvalue()
@@ -797,4 +778,4 @@ if mode == MODE_CUSTOM:
                     _restore_thresholds()
                     shutil.rmtree(tmpdir, ignore_errors=True)
 
-            _render_results(sid, list(seq_schemes) + (["Physchem"] if run_physchem else []))
+            _render_results(sid, list(seq_schemes))
