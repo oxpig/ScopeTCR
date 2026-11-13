@@ -273,19 +273,30 @@ def _render_results(fallback_sid: str, default_schemes: list):
         else:
             use_normalised = False
 
-        for i in range(0, len(scheme_plot_keys), 2):
+        # One scheme per row: its prioritisation scatter on the left, the region
+        # logos for that same scheme on the right. The regions are defined per
+        # scheme, so a logo only means anything beside the plot it came from.
+        for s in scheme_plot_keys:
+            label = f"{s} BLOSUM62"
+            norm_key = f"mimic_prioritisation_{s}_normalised"
+            raw_key  = f"mimic_prioritisation_{s}"
+            if use_normalised and norm_key in results["plots"]:
+                img_key, caption = norm_key, f"{label} (normalised)"
+            else:
+                img_key, caption = raw_key, label
+
             cols = st.columns(2)
-            for j, s in enumerate(scheme_plot_keys[i: i + 2]):
-                label = f"{s} BLOSUM62"
-                norm_key = f"mimic_prioritisation_{s}_normalised"
-                raw_key  = f"mimic_prioritisation_{s}"
-                if use_normalised and norm_key in results["plots"]:
-                    img_key, caption = norm_key, f"{label} (normalised)"
-                else:
-                    img_key, caption = raw_key, label
-                if img_key in results["plots"]:
-                    cols[j].image(results["plots"][img_key], caption=caption,
-                                  use_container_width=True)
+            if img_key in results["plots"]:
+                cols[0].image(results["plots"][img_key], caption=caption,
+                              use_container_width=True)
+            logo_key = f"region_logos_{s}"
+            if logo_key in results["plots"]:
+                cols[1].image(
+                    results["plots"][logo_key],
+                    caption=f"{label}: sequence logos for the High Priority "
+                            f"and Sequence Divergent regions",
+                    use_container_width=True,
+                )
 
     # ── UMAP plot (peptidome screen only) ──────────────────────────────────
     # Rendered in one half of a two-column row so it matches the width of a
@@ -429,6 +440,9 @@ def _collect_results(out_root: Path, sid: str, schemes: list) -> dict:
         plot_path = out_root / subdir / "region_split_with_plots" / "plots" / f"mimic_prioritisation_{sid}.png"
         if plot_path.exists():
             results["plots"][f"mimic_prioritisation_{s}"] = plot_path.read_bytes()
+        logo_path = out_root / subdir / "region_split_with_plots" / "plots" / f"region_logos_{sid}.png"
+        if logo_path.exists():
+            results["plots"][f"region_logos_{s}"] = logo_path.read_bytes()
         norm_path = out_root / subdir / "region_split_with_plots" / "plots" / f"mimic_prioritisation_{sid}_normalised.png"
         if norm_path.exists():
             results["plots"][f"mimic_prioritisation_{s}_normalised"] = norm_path.read_bytes()

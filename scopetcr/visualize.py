@@ -274,3 +274,195 @@ def plot_mimic_prioritisation(
         plt.savefig(out_path, dpi=dpi if dpi is not None else 400)
     plt.close()
     plt.rcParams.update(plt.rcParamsDefault)
+
+# ============================================================
+# Region sequence logos (High Priority / Sequence Divergent)
+# ============================================================
+
+# Letters are coloured by side-chain chemistry, never by region: the regions are
+# identified by the panel frame instead, so the logo keeps its one real
+# affordance — reading chemistry at a glance.
+#
+# Glycine and proline are pulled out of the usual "small/hydrophobic" bucket and
+# given their own colour. They are the residues that dictate backbone
+# conformation, so if the Sequence_Divergent region really is structure-driven
+# they are what should stand out there; burying them in graphite would hide the
+# signal the panel exists to show.
+_AA_COLOURS = {}
+for _residues, _colour in (
+    ("GP",    "#d9880b"),   # conformational
+    ("AVLIM", "#343a40"),   # hydrophobic
+    ("FWY",   "#6a4c93"),   # aromatic
+    ("STNQC", "#0f766e"),   # polar
+    ("DE",    "#b3382c"),   # acidic
+    ("KRH",   "#2b6cb0"),   # basic
+):
+    for _a in _residues:
+        _AA_COLOURS[_a] = _colour
+
+_REGION_PANELS = [
+    ("High_Priority",      "#2ca02c", "High Priority"),
+    ("Sequence_Divergent", "#1f77b4", "Sequence Divergent"),
+]
+
+_LOGO_MIN_SEQUENCES = 10
+_PEPTIDE_LENGTH = 9
+
+
+def _letter_patch(letter, x, y, width, height, colour):
+    """A single glyph stretched to fill (x, y, width, height)."""
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.patches import PathPatch
+    from matplotlib.textpath import TextPath
+    from matplotlib.transforms import Affine2D
+
+    tp = TextPath((0, 0), letter, size=1,
+                  prop=FontProperties(family="DejaVu Sans", weight="bold"))
+    bb = tp.get_extents()
+    if bb.width <= 0 or bb.height <= 0:
+        return None
+    tr = (Affine2D()
+          .translate(-bb.x0, -bb.y0)
+          .scale(width / bb.width, height / bb.height)
+          .translate(x, y))
+    return PathPatch(tr.transform_path(tp), facecolor=colour, edgecolor="none")
+
+
+def _information_content(column):
+    """
+    Shannon information in bits for one alignment column, with the usual
+    small-sample correction. Returns (bits, [(residue, fraction), ...]).
+
+    The correction e_n = 19 / (2 n ln2) matters here because a region can hold
+    a few dozen peptides, where raw entropy is biased upward and the logo would
+    overstate conservation.
+    """
+    n = len(column)
+    if n == 0:
+        return 0.0, []
+    counts = {}
+    for aa in column:
+        counts[aa] = counts.get(aa, 0) + 1
+    freqs = {aa: c / n for aa, c in counts.items()}
+    entropy = -sum(p * np.log2(p) for p in freqs.values() if p > 0)
+    correction = 19.0 / (2.0 * n * np.log(2.0))
+    bits = max(np.log2(20) - (entropy + correction), 0.0)
+    return bits, sorted(freqs.items(), key=lambda kv: kv[1])
+
+
+def _draw_logo_panel(ax, sequences, colour, label, y_max):
+    """One logo panel. Returns True if a logo was drawn."""
+    n = len(sequences)
+    ax.set_xlim(0, _PEPTIDE_LENGTH)
+    ax.set_ylim(0, y_max)
+    for side in ("top", "right", "bottom", "left"):
+        ax.spines[side].set_visible(True)
+        ax.spines[side].set_linewidth(2.0)
+        ax.spines[side].set_color(colour)
+
+    ax.set_title(f"{label}   n = {n}", fontsize=15, fontweight="bold",
+                 color=colour, loc="left", pad=8)
+
+    if n < _LOGO_MIN_SEQUENCES:
+        # Below this, Shannon information is mostly sampling noise; say so
+        # rather than drawing a logo a reader would over-interpret.
+        msg = ("no peptides in this region" if n == 0 else
+               f"only {n} peptide{'s' if n > 1 else ''}\ntoo few for a logo")
+        ax.text(_PEPTIDE_LENGTH / 2, y_max / 2, msg,
+                ha="center", va="center", fontsize=13, color="#6b7280")
+        ax.set_yticks([])
+        return False
+
+    # Residues contributing less than this are dropped: at a few hundred
+    # sequences the tail is dozens of sub-pixel slivers that read as a smear
+    # along the baseline and hide the letters that matter.
+    min_height = 0.012 * y_max
+
+    for i in range(_PEPTIDE_LENGTH):
+        bits, freqs = _information_content([s[i] for s in sequences])
+        y = 0.0
+        for aa, frac in freqs:                       # smallest first, tallest on top
+            h = frac * bits
+            if h < min_height:
+                continue
+            patch = _letter_patch(aa, i + 0.08, y, 0.84, h,
+                                  _AA_COLOURS.get(aa, "#343a40"))
+            if patch is not None:
+                ax.add_patch(patch)
+            y += h
+
+    ax.set_ylabel("bits", fontsize=13)
+    ax.set_yticks(np.arange(0, y_max + 0.01, 1.0))
+    ax.tick_params(labelsize=12)
+    return True
+
+
+def plot_region_logos(df: pd.DataFrame, query_seq: str, out_path=None,
+                      dpi: int | None = None):
+    """
+    Stacked 9-mer sequence logos for the High Priority (green) and Sequence
+    Divergent (blue) regions, with the target sequence aligned above them.
+
+    The two regions share the angular gate and differ only on the sequence
+    threshold, so reading one against the other isolates what the sequence axis
+    adds once backbone similarity is held constant.
+
+    ``df`` must already carry a ``region`` column (as written by
+    ``_save_region_csvs``). Sequences are de-duplicated per region, because a
+    peptide with several predicted structures would otherwise be counted once
+    per structure and bias the logo.
+    """
+    plt.rcParams.update({
+        "figure.facecolor": "white", "axes.facecolor": "white",
+        "font.size": 13,
+    })
+
+    by_region = {}
+    for region, _colour, _label in _REGION_PANELS:
+        seqs = df.loc[df["region"] == region, "train_sequence"]
+        seqs = [s for s in dict.fromkeys(seqs.astype(str))
+                if len(s) == _PEPTIDE_LENGTH]
+        by_region[region] = seqs
+
+    # A shared y scale, so stack heights are comparable between the panels.
+    y_max = 1.0
+    for region, _c, _l in _REGION_PANELS:
+        seqs = by_region[region]
+        if len(seqs) >= _LOGO_MIN_SEQUENCES:
+            for i in range(_PEPTIDE_LENGTH):
+                bits, _ = _information_content([s[i] for s in seqs])
+                y_max = max(y_max, bits)
+    y_max = float(np.ceil(y_max))
+
+    # Aspect matches plot_mimic_prioritisation (13:10) so the two figures line
+    # up when shown side by side.
+    fig = plt.figure(figsize=(9, 7))
+    gs = fig.add_gridspec(3, 1, height_ratios=[0.22, 1, 1], hspace=0.30)
+    ax_target = fig.add_subplot(gs[0])
+    axes = [fig.add_subplot(gs[1]), fig.add_subplot(gs[2])]
+
+    # Target sequence, aligned to the logo columns
+    ax_target.set_xlim(0, _PEPTIDE_LENGTH)
+    ax_target.set_ylim(0, 1)
+    ax_target.axis("off")
+    ax_target.text(-0.02, 0.5, "Target", ha="right", va="center",
+                   fontsize=13, color="#6b7280", transform=ax_target.transAxes)
+    for i, ch in enumerate(str(query_seq)[:_PEPTIDE_LENGTH]):
+        ax_target.text(i + 0.5, 0.45, ch, ha="center", va="center",
+                       fontsize=22, fontweight="bold", family="monospace",
+                       color=_AA_COLOURS.get(ch, "#343a40"))
+
+    for ax, (region, colour, label) in zip(axes, _REGION_PANELS):
+        _draw_logo_panel(ax, by_region[region], colour, label, y_max)
+
+    for ax in axes:
+        ax.set_xticks(np.arange(_PEPTIDE_LENGTH) + 0.5)
+    axes[0].set_xticklabels([])
+    axes[1].set_xticklabels([f"P{i+1}" for i in range(_PEPTIDE_LENGTH)],
+                            fontsize=12)
+
+    if out_path:
+        plt.savefig(out_path, dpi=dpi if dpi is not None else 300,
+                    bbox_inches="tight")
+    plt.close()
+    plt.rcParams.update(plt.rcParamsDefault)

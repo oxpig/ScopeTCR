@@ -49,6 +49,7 @@ from scopetcr.provenance import (
 )
 from scopetcr.visualize import (
     plot_mimic_prioritisation,
+    plot_region_logos,
     plot_umap_overview,
 )
 
@@ -131,6 +132,15 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
             x_lim=x_lim, score_normalise=self_score,
         )
 
+    # Region logos: High Priority above Sequence Divergent. Both share the
+    # angular gate and differ only on the sequence threshold, so the pair shows
+    # what sequence similarity adds once backbone similarity is held constant.
+    plot_region_logos(
+        df=df, query_seq=query_seq,
+        out_path=plot_dir / f"region_logos_{sid}.png",
+        dpi=plot_dpi,
+    )
+
     # Console summary for known XR
     if known_xr:
         print(f"\n  Known XR zone classification:")
@@ -147,6 +157,7 @@ def _save_region_csvs(df_pareto, query_seq, sid, out_root,
 
     print(f"  ✓ Region CSVs  → {region_dir}")
     print(f"  ✓ Plot         → {plot_dir / f'mimic_prioritisation_{sid}.png'}")
+    print(f"  ✓ Logos        → {plot_dir / f'region_logos_{sid}.png'}")
     return df
 
 
