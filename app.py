@@ -210,15 +210,6 @@ with st.sidebar:
     st.markdown("---")
     st.caption("Pre-trained artifacts are auto-downloaded on first run (~/.scopetcr/artifacts).")
 
-    st.markdown("---")
-    st.caption(
-        "**Citation**  \n"
-        "Ifashe K, Greenshields-Watson A, Barnbrook K, Fernandes RA, "
-        "Harper S, Deane CM, Cagiada M. *Fast and Accurate Peptidome-Wide "
-        "Prediction of TCR Cross-Reactive HLA-Presented Peptides with "
-        "SCoPE<sup>TCR</sup>.* Manuscript under review.",
-        unsafe_allow_html=True,
-    )
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Helpers
@@ -495,6 +486,8 @@ def _collect_results(out_root: Path, sid: str, schemes: list) -> dict:
 _ASSETS = Path(__file__).resolve().parent / "assets"
 _WORDMARK_PX = 340          # rendered width; the art is 1000 px wide for retina
 _WORDMARK_RATIO = "1000 / 212"
+_OPIG_PX = 150              # footer logo; the art is 1219 px wide
+_OPIG_RATIO = "1219 / 447"
 
 
 @st.cache_data(show_spinner=False)
@@ -545,6 +538,56 @@ def _wordmark_html() -> str:
   ><img class="wm-struct" src="{_data_uri(str(struct))}" alt=""
   ><span class="wm-ink"></span></span></h1>
 """
+
+
+def _opig_logo_html() -> str:
+    """The group logo, drawn the same way as the wordmark above.
+
+    The art is dark navy on transparent and would disappear against a dark
+    theme. Rather than detect the theme -- which neither prefers-color-scheme
+    nor st.context.theme can do reliably here, for the reasons set out in
+    _wordmark_html -- the logo's alpha channel is used as a mask filled with
+    currentColor. It therefore inherits whatever colour Streamlit is already
+    painting text in, and follows a theme change in the same frame without a
+    rerun. Inlined as a data URI because the app is served without static
+    file hosting.
+    """
+    logo = _ASSETS / "opig_logo_blue.png"
+    if not logo.exists():
+        return ""
+    mask = f'url("{_data_uri(str(logo))}")'
+    return f"""
+<style>
+  .opig-logo {{ display: block; width: {_OPIG_PX}px; max-width: 55%;
+                aspect-ratio: {_OPIG_RATIO};
+                background-color: currentColor;
+                -webkit-mask-image: {mask}; mask-image: {mask};
+                -webkit-mask-size: 100% 100%; mask-size: 100% 100%;
+                -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+                opacity: 0.70; margin: 0.25rem 0 0.75rem; }}
+</style>
+<span class="opig-logo" role="img"
+      aria-label="Oxford Protein Informatics Group"></span>
+"""
+
+
+def _render_footer() -> None:
+    """Citation and group logo at the foot of the page.
+
+    Called last, so it is skipped on the paths that end in st.stop() (an
+    invalid PDB, or a run that errored). That is deliberate: those pages have
+    already said what went wrong and a citation under an error reads oddly.
+    """
+    st.markdown("---")
+    st.caption(
+        "If you use SCoPE<sup>TCR</sup> in your research, please cite:  \n"
+        "Ifashe K, Greenshields-Watson A, Barnbrook K, Fernandes RA, "
+        "Harper S, Deane CM, Cagiada M. *Fast and Accurate Peptidome-Wide "
+        "Prediction of TCR Cross-Reactive HLA-Presented Peptides with "
+        "SCoPE<sup>TCR</sup>.* Manuscript under review.",
+        unsafe_allow_html=True,
+    )
+    st.markdown(_opig_logo_html(), unsafe_allow_html=True)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -809,3 +852,6 @@ if mode == MODE_CUSTOM:
                     shutil.rmtree(tmpdir, ignore_errors=True)
 
             _render_results(sid, list(seq_schemes))
+
+
+_render_footer()
