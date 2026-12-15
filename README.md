@@ -338,7 +338,24 @@ Python **3.10+**. All dependencies install automatically via pip.
 
 If you use SCoPE<sup>TCR</sup> in your research, please cite:
 
-> [Your paper citation here]
+> Ifashe, K., Greenshields-Watson, A., Barnbrook, K., Fernandes, R. A.,
+> Harper, S., Deane, C. M., and Cagiada, M.
+> *Fast and Accurate Peptidome-Wide Prediction of TCR Cross-Reactive
+> HLA-Presented Peptides with SCoPE<sup>TCR</sup>.*
+> Manuscript under review.
+
+```bibtex
+@article{ifashe_scopetcr,
+  title   = {Fast and Accurate Peptidome-Wide Prediction of {TCR}
+             Cross-Reactive {HLA}-Presented Peptides with {SCoPE}$^{TCR}$},
+  author  = {Ifashe, King and Greenshields-Watson, Alexander and
+             Barnbrook, Keir and Fernandes, Ricardo A. and Harper, Stephen and
+             Deane, Charlotte M. and Cagiada, Matteo},
+  note    = {Manuscript under review},
+}
+```
+
+Correspondence: matteo.cagiada@stats.ox.ac.uk
 
 ---
 

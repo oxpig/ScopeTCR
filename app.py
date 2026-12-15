@@ -210,6 +210,16 @@ with st.sidebar:
     st.markdown("---")
     st.caption("Pre-trained artifacts are auto-downloaded on first run (~/.scopetcr/artifacts).")
 
+    st.markdown("---")
+    st.caption(
+        "**Citation**  \n"
+        "Ifashe K, Greenshields-Watson A, Barnbrook K, Fernandes RA, "
+        "Harper S, Deane CM, Cagiada M. *Fast and Accurate Peptidome-Wide "
+        "Prediction of TCR Cross-Reactive HLA-Presented Peptides with "
+        "SCoPE<sup>TCR</sup>.* Manuscript under review.",
+        unsafe_allow_html=True,
+    )
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Helpers
 # ──────────────────────────────────────────────────────────────────────────────
