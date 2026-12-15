@@ -10,6 +10,7 @@ Handles:
 """
 
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -177,10 +178,57 @@ def _patch_cloudpickle_legacy() -> None:
 
 
 def _safe_joblib_load(path: Path):
+    """Load a legacy pickle, installing the cloudpickle shims first.
+
+    The shims monkey-patch cloudpickle's module-level internals and stay
+    installed for the life of the interpreter.  That makes them safe for a
+    read, but it breaks any *later* ``joblib.dump`` in the same process:
+    pickling then recurses without bound and raises, after joblib has
+    already written a partial file.  Only call this when no dump will
+    follow -- otherwise use ``_plain_joblib_load``.
+    """
     if cloudpickle is not None:
         _install_numba_cloudpickle_shim()
         _patch_cloudpickle_legacy()
     return joblib.load(str(path))
+
+
+def _plain_joblib_load(path: Path):
+    """Load without touching cloudpickle's internals.  Safe before a dump."""
+    return joblib.load(str(path))
+
+
+def _cache_umap(model, dest: Path, verbose: bool = True) -> bool:
+    """Write *model* to *dest* atomically, and only once it reads back.
+
+    joblib can leave a truncated file behind when a dump raises, and a
+    truncated file sitting at the real path is indistinguishable from a good
+    cache on the next run -- it just fails to load, gets skipped, and the
+    expensive refit happens again forever.  So the real path is only ever
+    created by ``os.replace`` of a file that has been verified by reloading
+    it.
+    """
+    from joblib import dump
+
+    tmp = dest.parent / (dest.name + ".tmp")
+    try:
+        dump(model, tmp, compress=3)
+        check = _plain_joblib_load(tmp)
+        if not hasattr(check, "transform"):
+            raise ValueError("re-read object has no .transform")
+        del check
+        os.replace(tmp, dest)
+        if verbose:
+            print(f"  ✓ Cached → {dest.name} ({dest.stat().st_size / 1e6:.0f} MB)")
+        return True
+    except Exception as e:
+        if verbose:
+            print(f"  ⚠ Could not cache refit: {e}")
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return False
 
 
 # ============================================================
@@ -196,6 +244,14 @@ def load_umap(artifacts: Path, verbose: bool = True, cache_refit: bool = True):
     3. Refit from ``umap_params.json`` + ``train_features_36d.npy`` and
        cache the result as ``umap_refitted.pkl``.
 
+    The legacy cloudpickle shims are deliberately NOT installed up front.
+    They rescue very old pickles, but they permanently break pickle *writing*
+    in the same process, so installing them before strategy 3 meant its cache
+    write failed every single time -- leaving a truncated file that strategy 2
+    then rejected on the next run, so every start paid a full refit (~80 s on
+    180k samples) instead of a ~1 s load.  They are now only installed as a
+    last resort, when no refit can follow.
+
     Parameters
     ----------
     artifacts : Path
@@ -206,13 +262,20 @@ def load_umap(artifacts: Path, verbose: bool = True, cache_refit: bool = True):
     -------
     umap.UMAP instance or raises FileNotFoundError.
     """
-    from joblib import dump, load as jload
+    pkl            = artifacts / "umap.pkl"
+    refit_pkl      = artifacts / "umap_refitted.pkl"
+    params_file    = artifacts / "umap_params.json"
+    features_file  = artifacts / "train_features_36d.npy"
 
-    # 1. original pickle
-    pkl = artifacts / "umap.pkl"
+    # Whether strategy 3 is available decides whether the legacy shims are
+    # safe to install at all: installing them poisons the cache write that
+    # strategy 3 ends with.  See _safe_joblib_load.
+    can_refit = params_file.exists() and features_file.exists()
+
+    # 1. original pickle, WITHOUT the shims
     if pkl.exists():
         try:
-            m = _safe_joblib_load(pkl)
+            m = _plain_joblib_load(pkl)
             if hasattr(m, "transform"):
                 if verbose:
                     print("  ✓ Loaded UMAP from umap.pkl")
@@ -222,22 +285,44 @@ def load_umap(artifacts: Path, verbose: bool = True, cache_refit: bool = True):
                 print(f"  ⚠ umap.pkl failed: {e}")
 
     # 2. cached refit
-    refit_pkl = artifacts / "umap_refitted.pkl"
     if cache_refit and refit_pkl.exists():
         try:
-            m = jload(refit_pkl)
+            m = _plain_joblib_load(refit_pkl)
             if hasattr(m, "transform"):
                 if verbose:
                     print("  ✓ Loaded UMAP from cached refit")
                 return m
+            raise ValueError("cached object has no .transform")
         except Exception as e:
             if verbose:
                 print(f"  ⚠ Cached refit failed: {e}")
+            # An unreadable cache is worse than none: it is retried on every
+            # start and silently costs a full refit each time.  Drop it, but
+            # only when we can actually regenerate it.
+            if can_refit:
+                try:
+                    refit_pkl.unlink()
+                    if verbose:
+                        print(f"  → Removed unreadable {refit_pkl.name}")
+                except OSError:
+                    pass
+
+    # 1b. last resort: retry the original pickle WITH the legacy shims.
+    # Only reachable when no refit (and so no dump) can follow in this
+    # process, which is the one situation where poisoning the pickler costs
+    # nothing.
+    if not can_refit and pkl.exists() and cloudpickle is not None:
+        try:
+            m = _safe_joblib_load(pkl)
+            if hasattr(m, "transform"):
+                if verbose:
+                    print("  ✓ Loaded UMAP from umap.pkl (legacy shim)")
+                return m
+        except Exception as e:
+            if verbose:
+                print(f"  ⚠ umap.pkl with legacy shim failed: {e}")
 
     # 3. refit from saved training data
-    params_file    = artifacts / "umap_params.json"
-    features_file  = artifacts / "train_features_36d.npy"
-
     if not params_file.exists():
         raise FileNotFoundError(f"Missing {params_file}")
     if not features_file.exists():
@@ -260,13 +345,7 @@ def load_umap(artifacts: Path, verbose: bool = True, cache_refit: bool = True):
         print("  ✓ Refitted UMAP successfully")
 
     if cache_refit:
-        try:
-            dump(m, refit_pkl, compress=3)
-            if verbose:
-                print(f"  ✓ Cached → {refit_pkl.name}")
-        except Exception as e:
-            if verbose:
-                print(f"  ⚠ Could not cache refit: {e}")
+        _cache_umap(m, refit_pkl, verbose=verbose)
 
     return m
 
